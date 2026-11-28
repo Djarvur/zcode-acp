@@ -1,0 +1,74 @@
+# 261128-cwy Task 2 GREEN (recorded after the Task 2 edit, before its commit)
+# Each block gives the command, its exit code, and its unmodified console output (stdout and stderr).
+
+# [1] the six new resume tests, verbose: the GREEN for the Task 1 RED evidence
+# command: go test -race -count=1 -run '^(TestResumeRunsSilentAuthBeforeBackendResume|TestResumedCodingPlanSessionServesModelCommandAndCredentials|TestResumeSurvivesFailedSilentAuth|TestResumeRefusalsStartNoSilentAuth|TestResumedUnauthenticatedSnapshotRefusesModelCommand|TestResumedCodingPlanSessionEmitsOneCatalogFrame)$' -v ./internal/acpfront
+# exit: 0
+=== RUN   TestResumeRunsSilentAuthBeforeBackendResume
+2026/11/28 17:06:17 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:17 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:17 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:17 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumeRunsSilentAuthBeforeBackendResume (0.13s)
+=== RUN   TestResumedCodingPlanSessionServesModelCommandAndCredentials
+2026/11/28 17:06:17 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:17 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:17 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:17 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumedCodingPlanSessionServesModelCommandAndCredentials (0.16s)
+=== RUN   TestResumeSurvivesFailedSilentAuth
+2026/11/28 17:06:17 WARN acpfront: silent coding-plan authenticate failed (proceeding unauthenticated) err="authenticate: keyring unavailable: context deadline exceeded"
+2026/11/28 17:06:17 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:17 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:17 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:17 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumeSurvivesFailedSilentAuth (0.12s)
+=== RUN   TestResumeRefusalsStartNoSilentAuth
+2026/11/28 17:06:17 WARN acpfront: silent coding-plan authenticate failed (proceeding unauthenticated) err="authenticate: keyring unavailable: context deadline exceeded"
+2026/11/28 17:06:17 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:18 INFO acpfront: session closed session=sess_cpc1
+2026/11/28 17:06:18 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumeRefusalsStartNoSilentAuth (0.73s)
+=== RUN   TestResumedUnauthenticatedSnapshotRefusesModelCommand
+=== RUN   TestResumedUnauthenticatedSnapshotRefusesModelCommand/an_account_chat_whose_reply_binds_no_model
+2026/11/28 17:06:18 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:18 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+=== RUN   TestResumedUnauthenticatedSnapshotRefusesModelCommand/a_personal-provider_chat_whose_reply_does_not_list_the_chat's_model
+2026/11/28 17:06:18 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:18 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumedUnauthenticatedSnapshotRefusesModelCommand (0.28s)
+    --- PASS: TestResumedUnauthenticatedSnapshotRefusesModelCommand/an_account_chat_whose_reply_binds_no_model (0.14s)
+    --- PASS: TestResumedUnauthenticatedSnapshotRefusesModelCommand/a_personal-provider_chat_whose_reply_does_not_list_the_chat's_model (0.14s)
+=== RUN   TestResumedCodingPlanSessionEmitsOneCatalogFrame
+2026/11/28 17:06:18 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:06:18 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:06:18 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumedCodingPlanSessionEmitsOneCatalogFrame (0.03s)
+PASS
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	2.483s
+
+# [2] the plan Task 2 verify: the focused contracts (gate command verbatim)
+# command: go test -race -count=1 -run '^(TestResumeRunsSilentAuthBeforeBackendResume|TestResumedCodingPlanSessionServesModelCommandAndCredentials|TestResumeSurvivesFailedSilentAuth|TestResumeRefusalsStartNoSilentAuth|TestResumedUnauthenticatedSnapshotRefusesModelCommand|TestResumedCodingPlanSessionEmitsOneCatalogFrame)$' ./internal/acpfront
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	2.472s
+
+# [3] the plan Task 2 verify: the three affected package race suites
+# command: go test -race -count=1 ./internal/acpport ./internal/turn ./internal/acpfront
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpport	5.091s
+ok  	github.com/Djarvur/zcode-acp/internal/turn	7.906s
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	126.153s
+
+# [4] the plan Task 2 verify: strict lint of the three affected packages
+# command: golangci-lint run ./internal/acpfront/... ./internal/acpport/... ./internal/turn/...
+# exit: 0
+level=warning msg="The linter 'exhaustruct' is deprecated (since v2.13.0) due to: new major version. Replaced by exhaustruct_v5."
+0 issues.
+

@@ -719,7 +719,11 @@ func (f *Front) probePokeSetModel(ctx context.Context, sid string, res json.RawM
 // sessions' catalog fix): the client's command/model catalog probes spawn
 // fresh wrapper processes that never receive the card's explicit
 // authenticate — without this, every probe session's model option carries
-// only the builtin scope and shrinks the picker on each probe. The api-key
+// only the builtin scope and shrinks the picker on each probe. A restored
+// chat is another such fresh process: the client restores it after a Stop or
+// a restart and authenticates only after an auth-required error, which this
+// wrapper never answers, so session/resume runs the chain before the backend
+// call, as session/new does before the create. The api-key
 // binding goes first (no mint, purely local); the coding-plan chain
 // (the keyring + the entitlement gate + the PAT mint + the read-back)
 // follows. Best-effort by contract: an error logs and leaves the session
