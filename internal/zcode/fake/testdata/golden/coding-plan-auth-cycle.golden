@@ -6,7 +6,7 @@ out	{"id":2,"result":{"refreshed":true}}
 in	{"id":3,"method":"session/create","params":{"workspace":{"workspaceKey":"/tmp/happy-turn-ws","workspacePath":"/tmp/happy-turn-ws"}}}
 out	{"method":"session/lifecycle/changed","params":{"sessionId":"sess_cp1","state":"starting","generation":1,"revision":1,"lastError":null}}
 out	{"id":"fake-1","method":"session/requestRuntimePreferences","params":{"sessionId":"sess_cp1","scope":"runtime-materialization"}}
-in	{"id":"fake-1","result":{"memoryEnabled":false,"nativeSearchEnhancementsEnabled":false}}
+in	{"id":"fake-1","result":{"askUserQuestionAutoResolutionEnabled":false,"memoryEnabled":false,"nativeSearchEnhancementsEnabled":false}}
 out	{"id":"fake-2","method":"interaction/requestCredentialCipher","params":{"requestId":"cp-cipher-fix1","operation":"decrypt","value":"enc:v2:os:3eb1bd439947eb762998e566:MDEyMzQ1Njc4OWFi.Rwp6ooipuq_S1a9bRUi96w._8CfTja4_TaGfE3J22EITiGrt71yrA8FUOaudeSW9t0HDQIYng"}}
 in	{"id":"fake-2","result":{"requestId":"cp-cipher-fix1","result":{"ok":true,"value":"fixture-synthetic-credential-not-real"}}}
 out	{"id":"fake-3","method":"interaction/requestProviderRuntimeHeaders","params":{"requestId":"cp-hdr-fix1","sessionId":"sess_cp1","workspace":{"workspacePath":"/tmp/happy-turn-ws"},"modelSelection":{"providerId":"account:zai-individual-coding-plan","modelId":"GLM-5.3"},"providerId":"zhipu-account","reason":"model-request"}}

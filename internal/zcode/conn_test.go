@@ -787,8 +787,9 @@ func assertRuntimePreferencesReply(t *testing.T, env zcode.Envelope, wantID stri
 	}
 
 	want := map[string]any{
-		"nativeSearchEnhancementsEnabled": false,
-		"memoryEnabled":                   false,
+		"askUserQuestionAutoResolutionEnabled": false,
+		"nativeSearchEnhancementsEnabled":      false,
+		"memoryEnabled":                        false,
 	}
 
 	if !reflect.DeepEqual(got, want) {

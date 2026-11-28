@@ -541,10 +541,17 @@ func isLowerHex64(s string) bool {
 // policy table, byte-identical (the same map literal marshals to the same
 // wire bytes; the existing runtime-preferences corpus row re-pointed at
 // the responder stays green).
+//
+// The third member is the reason this plan exists: the backend gives an
+// ordinary question five minutes and then continues with an empty answer.
+// That window is on by default and this reply is where the host switches it
+// off; the client card has no countdown and no pause control, so through
+// the bridge the window can only discard an answer.
 func answerRuntimePreferences(_ context.Context, _ Request) (Answer, error) {
 	return Answer{Result: map[string]any{
-		"nativeSearchEnhancementsEnabled": false,
-		"memoryEnabled":                   false,
+		"askUserQuestionAutoResolutionEnabled": false,
+		"memoryEnabled":                        false,
+		"nativeSearchEnhancementsEnabled":      false,
 	}}, nil
 }
 

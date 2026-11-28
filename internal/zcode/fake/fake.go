@@ -355,7 +355,8 @@ func (s *server) awaitReverseMode(r *Reverse, id *zcode.ID, answer chan zcode.En
 
 	case <-autoContinue:
 		s.forgetReverse(id)
-		s.record(DirNote, fmt.Sprintf("reverse %s %s %s at %dms (the host left askUserQuestionAutoResolutionEnabled unset)",
+		s.record(DirNote, fmt.Sprintf("reverse %s %s %s at %dms "+
+			"(the host left askUserQuestionAutoResolutionEnabled unset)",
 			r.Method, id.Key(), NoteAskAutoContinued, r.AskAutoResolutionMs))
 
 		if r.ExpectAnswer != nil {

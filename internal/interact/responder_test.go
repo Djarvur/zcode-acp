@@ -47,9 +47,13 @@ const (
 	corpusJoinID2    = "fake-4"
 
 	// migratedRuntimePrefsJSON is the migrated static answer byte-for-byte
-	// — the same map literal conn.go:384-387 marshals (codec map keys are
-	// sorted), so the bytes are the byte-identity proof.
-	migratedRuntimePrefsJSON = `{"memoryEnabled":false,"nativeSearchEnhancementsEnabled":false}`
+	// — the same map literal conn.go's answerRuntimePreferences marshals
+	// (codec map keys are sorted, askUserQuestionAutoResolutionEnabled
+	// first), so the bytes are the byte-identity proof. The third field
+	// switches the backend's five-minute ask auto-continue off (quick task
+	// 261128-sux) so a late answer still reaches the backend.
+	migratedRuntimePrefsJSON = `{"askUserQuestionAutoResolutionEnabled":false,` +
+		`"memoryEnabled":false,"nativeSearchEnhancementsEnabled":false}`
 
 	// officialMcpDeclineJSON is the requestOfficialMcpAuthHeaders decline
 	// answer byte-for-byte — the desktop's own honest no-resolver shape

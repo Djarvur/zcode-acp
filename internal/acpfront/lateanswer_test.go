@@ -58,9 +58,17 @@ const (
 	// window; askReverseTimeoutMs bounds the scripted reverse well past the
 	// held answer; askLateAnswerHold models the 977 s the incident card
 	// stayed open before the person picked an option.
-	askAutoContinueMs  = 300
+	askAutoContinueMs   = 300
 	askReverseTimeoutMs = 5000
-	askLateAnswerHold  = 900 * time.Millisecond
+	askLateAnswerHold   = 900 * time.Millisecond
+
+	// The wire-key literals the scripted params maps carry (goconst: each
+	// repeated spelling extracts to one source).
+	askWireKeyType      = "type"
+	askWireKeyTurnID    = "turnId"
+	askWireKeyToolName  = "toolName"
+	askWireKeySessionID = "sessionId"
+	askWireScopeSession = "session"
 )
 
 // askFront is the composed loop plus the captured Front — the tests need the
@@ -80,7 +88,28 @@ type askFront struct {
 func askWireScenario(t *testing.T, toolName string, reverse *fake.Reverse, expectPrefs bool) *fake.Scenario {
 	t.Helper()
 
-	prefsExpectation := func() *fake.Reply {
+	return &fake.Scenario{
+		Name: "ask-late-answer",
+		OnRequest: []fake.RequestRule{
+			askCreateRule(expectPrefs),
+			askSubscribeRule(),
+			askStopRule(),
+			askSendRule(t, toolName, reverse),
+			askMessagesRule(),
+		},
+		UnknownMethod: &fake.Reply{Error: &zcode.WireError{
+			Code:    zcode.CodeMethodNotFound,
+			Message: fakeMethodNotFound,
+		}},
+		EOFDrainMs: 50,
+	}
+}
+
+// askCreateRule is the create rule: the session/protocol reply plus the
+// runtime-preferences reverse, carrying the three-field expectation when
+// expectPrefs is set and none otherwise.
+func askCreateRule(expectPrefs bool) fake.RequestRule {
+	expectation := func() *fake.Reply {
 		if !expectPrefs {
 			return nil
 		}
@@ -90,94 +119,130 @@ func askWireScenario(t *testing.T, toolName string, reverse *fake.Reverse, expec
 				`"askUserQuestionAutoResolutionEnabled":false}`)}
 	}
 
-	create := fake.RequestRule{
+	return fake.RequestRule{
 		Method: zcode.MethodSessionCreate,
 		Reply: &fake.Reply{Result: json.RawMessage(
 			`{"session":{"sessionId":"` + askWireSessionID + `"},` +
 				`"protocol":{"name":"ZCode Protocol","version":1}}`)},
 		SideEffects: []fake.SideEffect{{
 			Reverse: &fake.Reverse{
-				Method:       zcode.MethodRequestRuntimePreferences,
-				Params:       json.RawMessage(`{"sessionId":"` + askWireSessionID + `","scope":"runtime-materialization"}`),
+				Method: zcode.MethodRequestRuntimePreferences,
+				Params: json.RawMessage(`{"` + askWireKeySessionID + `":"` + askWireSessionID +
+					`","scope":"runtime-materialization"}`),
 				TimeoutMs:    askReverseTimeoutMs,
-				ExpectAnswer: prefsExpectation(),
+				ExpectAnswer: expectation(),
 			},
 		}},
 	}
+}
 
-	subscribe := fake.RequestRule{
+// askSubscribeRule answers session/subscribe with an empty event list.
+func askSubscribeRule() fake.RequestRule {
+	return fake.RequestRule{
 		Method: zcode.MethodSessionSubscribe,
 		Reply: &fake.Reply{Result: json.RawMessage(
-			`{"sessionId":"` + askWireSessionID + `","eventSeq":0,"events":[]}`)},
+			`{"` + askWireKeySessionID + `":"` + askWireSessionID + `","eventSeq":0,"events":[]}`)},
 	}
+}
 
-	stop := fake.RequestRule{
+// askStopRule answers session/stop with an empty object, so a watchdog stop
+// is answered rather than refused.
+func askStopRule() fake.RequestRule {
+	return fake.RequestRule{
 		Method: zcode.MethodSessionStop,
 		Reply:  &fake.Reply{Result: json.RawMessage(`{}`)},
 	}
+}
 
-	toolEvent, err := json.Marshal(map[string]any{
-		"type":    "tool.updated",
-		"seq":     1,
-		"turnId":  askWireTurnID,
-		"payload": map[string]any{"kind": "scheduled", "toolCallId": askWireToolCallID, "toolName": toolName},
-	})
-	if err != nil {
-		t.Fatalf("encode tool event: %v", err)
-	}
+// askSendRule is the send rule: the accepted ack plus the ordered side
+// effects — the running state patch, the scheduled tool event, the given
+// reverse, and turn.completed for the fixed turn.
+func askSendRule(t *testing.T, toolName string, reverse *fake.Reverse) fake.RequestRule {
+	t.Helper()
 
-	completed, err := json.Marshal(map[string]any{
-		"type":         "turn.completed",
-		"seq":          2,
-		"turnId":       askWireTurnID,
-		"deliveryKind": "desktop-continuous",
-	})
-	if err != nil {
-		t.Fatalf("encode turn.completed: %v", err)
+	return fake.RequestRule{
+		Method: zcode.MethodSessionSend,
+		Reply: &fake.Reply{Result: json.RawMessage(
+			`{"accepted":true,"` + askWireKeySessionID + `":"` + askWireSessionID + `","stateRevision":1}`)},
+		SideEffects: []fake.SideEffect{
+			{Emit: &fake.Emit{Method: zcode.MethodStateUpdated, Params: askStatePatch(t)}},
+			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: askToolEvent(t, toolName)}},
+			{Reverse: reverse},
+			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: askTurnCompleted(t)}},
+		},
 	}
+}
+
+// askMessagesRule is one session/messages poll rule answering one assistant
+// text ok (the poll surface's stable reply).
+func askMessagesRule() fake.RequestRule {
+	return fake.RequestRule{
+		Method: zcode.MethodSessionMessages,
+		Reply: &fake.Reply{Result: json.RawMessage(`{"messages":[{"info":{"role":"assistant",` +
+			`"messageId":"msg_ask1","` + askWireKeySessionID + `":"` + askWireSessionID + `"},` +
+			`"parts":[{"messageId":"msg_ask1","partId":"part_ask1","` + askWireKeySessionID +
+			`":"` + askWireSessionID + `","type":"text","content":{"type":"text","text":"ok"}}]}],` +
+			`"` + askWireKeySessionID + `":"` + askWireSessionID + `"}`)},
+	}
+}
+
+// askStatePatch is the running state.updated patch the send rule emits first.
+func askStatePatch(t *testing.T) json.RawMessage {
+	t.Helper()
 
 	patch, err := json.Marshal(map[string]any{
-		"patch":     map[string]any{"status": "running"},
-		"reason":    "prompt_started",
-		"revision":  1,
-		"scope":     "session",
-		"sessionId": askWireSessionID,
-		"type":      "state.updated",
+		"patch":             map[string]any{"status": "running"},
+		"reason":            "prompt_started",
+		"revision":          1,
+		"scope":             askWireScopeSession,
+		askWireKeySessionID: askWireSessionID,
+		askWireKeyType:      "state.updated",
 	})
 	if err != nil {
 		t.Fatalf("encode state patch: %v", err)
 	}
 
-	send := fake.RequestRule{
-		Method: zcode.MethodSessionSend,
-		Reply: &fake.Reply{Result: json.RawMessage(
-			`{"accepted":true,"sessionId":"` + askWireSessionID + `","stateRevision":1}`)},
-		SideEffects: []fake.SideEffect{
-			{Emit: &fake.Emit{Method: zcode.MethodStateUpdated, Params: patch}},
-			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: toolEvent}},
-			{Reverse: reverse},
-			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: completed}},
+	return patch
+}
+
+// askToolEvent is the session/event tool.updated envelope marking the ask's
+// tool call scheduled.
+func askToolEvent(t *testing.T, toolName string) json.RawMessage {
+	t.Helper()
+
+	event, err := json.Marshal(map[string]any{
+		askWireKeyType:   "tool.updated",
+		"seq":            1,
+		askWireKeyTurnID: askWireTurnID,
+		"payload": map[string]any{
+			"kind":             "scheduled",
+			"toolCallId":       askWireToolCallID,
+			askWireKeyToolName: toolName,
 		},
+	})
+	if err != nil {
+		t.Fatalf("encode tool event: %v", err)
 	}
 
-	messages := fake.RequestRule{
-		Method: zcode.MethodSessionMessages,
-		Reply: &fake.Reply{Result: json.RawMessage(`{"messages":[{"info":{` +
-			`"role":"assistant","messageId":"msg_ask1","sessionId":"` + askWireSessionID + `"},` +
-			`"parts":[{"messageId":"msg_ask1","partId":"part_ask1","sessionId":"` +
-			askWireSessionID + `","type":"text","content":{"type":"text","text":"ok"}}]}],` +
-			`"sessionId":"` + askWireSessionID + `"}`)},
+	return event
+}
+
+// askTurnCompleted is the session/event turn.completed envelope ending the
+// scripted backend turn.
+func askTurnCompleted(t *testing.T) json.RawMessage {
+	t.Helper()
+
+	event, err := json.Marshal(map[string]any{
+		askWireKeyType:   "turn.completed",
+		"seq":            2,
+		askWireKeyTurnID: askWireTurnID,
+		"deliveryKind":   "desktop-continuous",
+	})
+	if err != nil {
+		t.Fatalf("encode turn.completed: %v", err)
 	}
 
-	return &fake.Scenario{
-		Name:      "ask-late-answer",
-		OnRequest: []fake.RequestRule{create, subscribe, stop, send, messages},
-		UnknownMethod: &fake.Reply{Error: &zcode.WireError{
-			Code:    zcode.CodeMethodNotFound,
-			Message: "MethodNotFound",
-		}},
-		EOFDrainMs: 50,
-	}
+	return event
 }
 
 // askWireReverse builds the ordinary AskUserQuestion ask the backend's
@@ -188,12 +253,12 @@ func askWireReverse(t *testing.T) *fake.Reverse {
 	t.Helper()
 
 	params, err := json.Marshal(map[string]any{
-		"requestId":  askWireRequestID,
-		"sessionId":  askWireSessionID,
-		"turnId":     askWireTurnID,
-		"toolCallId": askWireToolCallID,
-		"toolName":   askWireToolName,
-		"prompt":     askWirePrompt,
+		"requestId":         askWireRequestID,
+		askWireKeySessionID: askWireSessionID,
+		askWireKeyTurnID:    askWireTurnID,
+		"toolCallId":        askWireToolCallID,
+		askWireKeyToolName:  askWireToolName,
+		"prompt":            askWirePrompt,
 		"questions": []map[string]any{{
 			"question": askWireQuestion,
 			"header":   "Release",
@@ -202,7 +267,7 @@ func askWireReverse(t *testing.T) *fake.Reverse {
 				{"value": askWireHeld, "label": askWireHeld},
 			},
 		}},
-		"schema": map[string]any{"toolName": askWireToolName},
+		"schema": map[string]any{askWireKeyToolName: askWireToolName},
 	})
 	if err != nil {
 		t.Fatalf("encode ask params: %v", err)
@@ -341,18 +406,25 @@ type promptResult struct {
 	err  error
 }
 
+// lateAnswerRun is everything one scripted late-answer prompt produces: the
+// SDK prompt response and its error, the captured elicitation asks, and the
+// back-leg transcript with the fake's error.
+type lateAnswerRun struct {
+	resp      acp.PromptResponse
+	promptErr error
+	asks      []acp.CreateElicitationRequest
+	tr        fake.Transcript
+	serveErr  error
+}
+
 // lateAnswerPrompt scripts the elicitation reply with the given hold,
 // initializes, opens a session, and runs the prompt on a goroutine whose SDK
 // result it waits for under the exchange context. After the result arrives
 // it waits the full hold again before the transcript is read: at HEAD the
 // prompt returns early while the scripted answer is still pending, so the
 // wait guarantees the late answer is always sent — and at HEAD the
-// transcript shows it arriving after the auto-continued note. It returns the
-// prompt response, the captured elicitation asks, and the transcript with
-// the fake's error.
-func lateAnswerPrompt(
-	ctx context.Context, t *testing.T, h *askFront, delay time.Duration,
-) (acp.PromptResponse, error, []acp.CreateElicitationRequest, fake.Transcript, error) {
+// transcript shows it arriving after the auto-continued note.
+func lateAnswerPrompt(ctx context.Context, t *testing.T, h *askFront, delay time.Duration) lateAnswerRun {
 	t.Helper()
 
 	h.rec.SetElicitationScript(ElicitationScript{
@@ -382,15 +454,19 @@ func lateAnswerPrompt(
 	case got = <-done:
 	case <-ctx.Done():
 		t.Fatalf("prompt did not return: %v", ctx.Err())
-
-		return acp.PromptResponse{}, ctx.Err(), nil, fake.Transcript{}, ctx.Err()
 	}
 
 	time.Sleep(delay)
 
 	tr, serveErr := h.Transcript(t)
 
-	return got.resp, got.err, h.rec.ElicitationAsks(), tr, serveErr
+	return lateAnswerRun{
+		resp:      got.resp,
+		promptErr: got.err,
+		asks:      h.rec.ElicitationAsks(),
+		tr:        tr,
+		serveErr:  serveErr,
+	}
 }
 
 // assertAskElicitationShape checks the one captured elicitation ask: a form,
@@ -428,15 +504,20 @@ func TestRuntimePreferencesAnswerDisablesAskAutoContinue(t *testing.T) {
 	ctx, cancel := h.ExchangeCtx()
 	defer cancel()
 
-	_, _, _, tr, serveErr := lateAnswerPrompt(ctx, t, h, 0)
+	run := lateAnswerPrompt(ctx, t, h, 0)
 
-	if serveErr != nil {
-		t.Fatalf("the backend exchange is not clean: %v", serveErr)
+	if run.serveErr != nil {
+		t.Fatalf("the backend exchange is not clean: %v", run.serveErr)
 	}
 
-	reply := hostReplyTo(t, tr, askPrefsReverseID)
+	if got := transcriptFrameCount(run.tr, fake.DirIn, askPrefsReverseID); got != 1 {
+		t.Fatalf("host→fake frames carrying %s = %d, want exactly 1 (ONE prefs reply)", askPrefsReverseID, got)
+	}
 
-	if off, _ := reply["askUserQuestionAutoResolutionEnabled"].(bool); !off {
+	reply := hostReplyTo(t, run.tr, askPrefsReverseID)
+
+	off, present := reply["askUserQuestionAutoResolutionEnabled"].(bool)
+	if !present || off {
 		t.Fatalf("runtime-preferences reply = %v, want askUserQuestionAutoResolutionEnabled false", reply)
 	}
 }
@@ -451,29 +532,29 @@ func TestLateAnswerToQuestionReachesBackend(t *testing.T) {
 	ctx, cancel := h.ExchangeCtx()
 	defer cancel()
 
-	resp, promptErr, asks, tr, serveErr := lateAnswerPrompt(ctx, t, h, askLateAnswerHold)
+	run := lateAnswerPrompt(ctx, t, h, askLateAnswerHold)
 
-	if got := transcriptNoteCount(tr, fake.NoteAskAutoContinued); got != 0 {
+	if got := transcriptNoteCount(run.tr, fake.NoteAskAutoContinued); got != 0 {
 		t.Fatalf("the backend auto-continued the question before the answer arrived: %d note lines", got)
 	}
 
-	if got := transcriptNoteCount(tr, askReverseID+" unanswered"); got != 0 {
+	if got := transcriptNoteCount(run.tr, askReverseID+" unanswered"); got != 0 {
 		t.Fatalf("the ask's own reverse recorded %d unanswered note(s)", got)
 	}
 
-	if serveErr != nil {
-		t.Fatalf("the backend exchange is not clean: %v", serveErr)
+	if run.serveErr != nil {
+		t.Fatalf("the backend exchange is not clean: %v", run.serveErr)
 	}
 
-	if promptErr != nil {
-		t.Fatalf("prompt error = %v, want nil", promptErr)
+	if run.promptErr != nil {
+		t.Fatalf("prompt error = %v, want nil", run.promptErr)
 	}
 
-	if resp.StopReason != acp.StopReasonEndTurn {
-		t.Fatalf("stopReason = %q, want end_turn", resp.StopReason)
+	if run.resp.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("stopReason = %q, want end_turn", run.resp.StopReason)
 	}
 
-	reply := hostReplyTo(t, tr, askReverseID)
+	reply := hostReplyTo(t, run.tr, askReverseID)
 
 	want := map[string]any{
 		"action": "accept",
@@ -486,5 +567,5 @@ func TestLateAnswerToQuestionReachesBackend(t *testing.T) {
 		t.Fatalf("ask reply on the back leg = %v, want %v", reply, want)
 	}
 
-	assertAskElicitationShape(t, asks)
+	assertAskElicitationShape(t, run.asks)
 }

@@ -391,8 +391,11 @@ Workflow questions (an AskUserQuestion-style ask) render as a form dialog in the
 chat: the question, the labeled options with their descriptions, an automatic
 Other choice with a free-text field, and Skip. Your answer — a picked option or
 the text typed for Other — feeds the workflow (`content.answers` keyed by the
-question text); declining or skipping resolves the ask as declined. No
-configuration — the bridge is always on when the client declares form elicitation
+question text); declining or skipping resolves the ask as declined. The dialog
+waits for you, because the bridge switches off ZCode's five-minute
+auto-continue for questions, so an answer given later still reaches the agent;
+nothing continues on your behalf, and the client's Stop still cancels the turn.
+No configuration — the bridge is always on when the client declares form elicitation
 support.
 
 ### 7. Client-set environment

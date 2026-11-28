@@ -42,8 +42,11 @@ const (
 
 	// runtimePrefsAnswer is the reverse-request answer the host side echoes
 	// back (the happy-turn scenario's expect_answer, semantically compared
-	// by the fake).
-	runtimePrefsAnswer = `{"nativeSearchEnhancementsEnabled":false,"memoryEnabled":false}`
+	// by the fake) — the same three-field reply the bridge sends everywhere
+	// else, askUserQuestionAutoResolutionEnabled included (quick task
+	// 261128-sux).
+	runtimePrefsAnswer = `{"nativeSearchEnhancementsEnabled":false,"memoryEnabled":false,` +
+		`"askUserQuestionAutoResolutionEnabled":false}`
 
 	// frameDeadline bounds each scripted read on the child's stdout pipe;
 	// exchanges complete in milliseconds and the deadline fails fast.

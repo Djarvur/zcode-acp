@@ -105,14 +105,14 @@ func askAutoScenario(t *testing.T, prefs json.RawMessage) *fake.Scenario {
 	}
 
 	askParams, err := json.Marshal(map[string]any{
-		"requestId":  askAutoRequestID,
-		"sessionId":  askAutoSessionID,
-		"turnId":     askAutoTurnID,
-		"toolCallId": askAutoToolCallID,
-		"toolName":   "AskUserQuestion",
+		"requestId":      askAutoRequestID,
+		wireKeySessionID: askAutoSessionID,
+		"turnId":         askAutoTurnID,
+		"toolCallId":     askAutoToolCallID,
+		"toolName":       "AskUserQuestion",
 		"questions": []map[string]any{{
-			"question": askAutoQuestion,
-			"options":  []map[string]string{{"value": askAutoOption, "label": askAutoOption}},
+			"question":           askAutoQuestion,
+			corpusWireKeyOptions: []map[string]string{{"value": askAutoOption, "label": askAutoOption}},
 		}},
 	})
 	if err != nil {
@@ -207,9 +207,9 @@ func runAskAuto(t *testing.T, prefs json.RawMessage) (fake.Transcript, error) {
 	defer cancel()
 
 	if _, err := conn.Call(ctx, zcode.MethodSessionCreate, map[string]any{
-		"workspace": map[string]any{
-			"workspacePath": "/tmp/ask-auto-ws",
-			"workspaceKey":  "/tmp/ask-auto-ws",
+		corpusWireKeyWorkspace: map[string]any{
+			corpusWireKeyWorkspacePath: "/tmp/ask-auto-ws",
+			corpusWireKeyWorkspaceKey:  "/tmp/ask-auto-ws",
 		},
 	}); err != nil {
 		t.Fatalf("session/create: %v", err)
