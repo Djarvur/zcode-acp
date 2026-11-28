@@ -1,0 +1,55 @@
+# 261128-cwy Task 1 RED (recorded before the Task 2 GREEN edit, on unmodified production sources)
+# command: go test -race -count=1 -run '^(TestResumeRunsSilentAuthBeforeBackendResume|TestResumedCodingPlanSessionServesModelCommandAndCredentials|TestResumeSurvivesFailedSilentAuth|TestResumeRefusalsStartNoSilentAuth|TestResumedUnauthenticatedSnapshotRefusesModelCommand|TestResumedCodingPlanSessionEmitsOneCatalogFrame)$' -v ./internal/acpfront
+# exit: 1
+# base commit: aeec9609014d25972796ec5eeeb0189727bcf404
+# The lines after this header are the unmodified console output (stdout and stderr) of the command above.
+=== RUN   TestResumeRunsSilentAuthBeforeBackendResume
+2026/11/28 16:59:09 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:09 WARN zcode: read loop ended err="io: read/write on closed pipe"
+    resumeauth_test.go:440: the silent authenticate chain did not run before the resume: 0 provider/updateAccountConfig frame(s) on the back leg (want exactly 1, preceding session/resume)
+2026/11/28 16:59:10 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:10 INFO connection closed cause="io: read/write on closed pipe"
+--- FAIL: TestResumeRunsSilentAuthBeforeBackendResume (0.11s)
+=== RUN   TestResumedCodingPlanSessionServesModelCommandAndCredentials
+2026/11/28 16:59:10 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:10 WARN zcode: read loop ended err="io: read/write on closed pipe"
+    resumeauth_test.go:470: the turn's runtime-headers ask was answered with a coded error (-32603 "interaction/requestProviderRuntimeHeaders: api key not configured (set ZCODE_ACP_API_KEY or pass the api key at authenticate)") — the process never authenticated, so no PAT could be served
+2026/11/28 16:59:10 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:10 INFO connection closed cause="io: read/write on closed pipe"
+--- FAIL: TestResumedCodingPlanSessionServesModelCommandAndCredentials (0.15s)
+=== RUN   TestResumeSurvivesFailedSilentAuth
+2026/11/28 16:59:10 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:10 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 16:59:10 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:10 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumeSurvivesFailedSilentAuth (0.12s)
+=== RUN   TestResumeRefusalsStartNoSilentAuth
+2026/11/28 16:59:10 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:10 INFO acpfront: session closed session=sess_cpc1
+2026/11/28 16:59:10 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumeRefusalsStartNoSilentAuth (0.74s)
+=== RUN   TestResumedUnauthenticatedSnapshotRefusesModelCommand
+=== RUN   TestResumedUnauthenticatedSnapshotRefusesModelCommand/an_account_chat_whose_reply_binds_no_model
+2026/11/28 16:59:11 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:11 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+=== RUN   TestResumedUnauthenticatedSnapshotRefusesModelCommand/a_personal-provider_chat_whose_reply_does_not_list_the_chat's_model
+2026/11/28 16:59:11 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:11 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+--- PASS: TestResumedUnauthenticatedSnapshotRefusesModelCommand (0.25s)
+    --- PASS: TestResumedUnauthenticatedSnapshotRefusesModelCommand/an_account_chat_whose_reply_binds_no_model (0.12s)
+    --- PASS: TestResumedUnauthenticatedSnapshotRefusesModelCommand/a_personal-provider_chat_whose_reply_does_not_list_the_chat's_model (0.13s)
+=== RUN   TestResumedCodingPlanSessionEmitsOneCatalogFrame
+2026/11/28 16:59:11 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:11 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 16:59:11 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestResumedCodingPlanSessionEmitsOneCatalogFrame (0.02s)
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpfront	1.402s
+FAIL
