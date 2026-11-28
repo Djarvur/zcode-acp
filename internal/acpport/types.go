@@ -190,7 +190,8 @@ const (
 	NoteTool    SessionNoteKind = "tool"
 
 	// NoteCatalog carries the slash-command catalog (v0.21.0 CAT-01): ONE
-	// available_commands_update per session/new, skills + the /model item.
+	// available_commands_update after each successful session/new and each
+	// successful session/resume (261128-cwx), skills + the /model item.
 	NoteCatalog SessionNoteKind = "catalog"
 
 	// NoteConfigOptions carries a complete backend-confirmed config-options
