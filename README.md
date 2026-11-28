@@ -272,6 +272,9 @@ mechanism, per auth path — nothing else to configure.
 `sessionCapabilities.resume`. This wrapper advertises `sessionCapabilities.options:{}`
 and `sessionCapabilities.resume:{}`, but not `loadSession`, so Orca resumes the
 existing backend session with the same session id and the wrapper re-subscribes.
+A restored chat runs in a fresh wrapper process, because Orca ends the agent process
+on Stop and evicts it on restart, so the wrapper silently authenticates before the
+backend resume exactly as it does before a new session.
 Restoration creates no replacement session, performs no model rebind, and replays
 no history; `session/load` and history import remain unsupported.
 

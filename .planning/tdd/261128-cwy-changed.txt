@@ -1,0 +1,13 @@
+.planning/tdd/261128-cwy-base.txt
+.planning/tdd/261128-cwy-task1-red.json
+.planning/tdd/261128-cwy-task1-red.txt
+.planning/tdd/261128-cwy-task2-green.txt
+.planning/tdd/261128-cwy-task2-mutations.txt
+.planning/tdd/261128-cwy-task3-gates.txt
+README.md
+docs/protocol/acp-client-dialect.md
+internal/acpfront/auth.go
+internal/acpfront/authbudget_unix.go
+internal/acpfront/authbudget_windows.go
+internal/acpfront/lifecycle.go
+internal/acpfront/resumeauth_test.go

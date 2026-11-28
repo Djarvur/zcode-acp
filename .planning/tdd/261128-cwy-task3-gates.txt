@@ -1,0 +1,82 @@
+# 261128-cwy Task 3 gates (recorded after the documentation edit, before its commit)
+# Each block gives the command, its exit code, and its unmodified console output (stdout and stderr).
+# Blocks are numbered in run order. Block [9] is the plan's scope gate, run once the two documents
+# and this record were staged; block [10] is the plan's planning-directory gate.
+
+# [1] documentation gate
+# command: go run ./cmd/check-docs
+# exit: 0
+
+
+# [2] content gates (plan Task 3 verify; each count must be >= 1)
+# command: sed -n '/^## Session restoration/,/^## Live config-option/p' docs/protocol/acp-client-dialect.md | grep -v '^#' | grep -c 'silent authenticate'
+# result: 1
+# command: sed -n '/^## Session restoration/,/^## Live config-option/p' docs/protocol/acp-client-dialect.md | grep -v '^#' | grep -c 'auth-required'
+# result: 2
+# command: sed -n '/^\*\*Session restoration\.\*\*/,/^### 1\./p' README.md | grep -v '^#' | grep -c 'silent'
+# result: 1
+
+# [3] build
+# command: go build ./...
+# exit: 0
+
+
+# [4] vet
+# command: go vet ./...
+# exit: 0
+
+
+# [5] strict lint, whole repository
+# command: golangci-lint run
+# exit: 0
+level=warning msg="The linter 'exhaustruct' is deprecated (since v2.13.0) due to: new major version. Replaced by exhaustruct_v5."
+0 issues.
+
+# [6] secret scan of tracked files (the repository's CI secret-scan job; added by the executor, not a plan gate)
+# command: go run ./cmd/scan-secrets
+# exit: 0
+
+
+# [7] the named guarantee locks: session_busy, cancel grace, steer-after-cancel, stall recovery, orphan recovery, the resume without replay, the resume catalog frame, the refusal lock, the contrast and the composition (gate command verbatim)
+# command: go test -race -count=1 -run '^(TestSecondPromptRejected|TestConcurrentRequestDispatch|TestPromptModelSlashBusyScope|TestSteerAfterCancelStartsNewTurn|TestSteerAfterCancelOnResumedSession|TestCancelGraceResolvesWithoutSignal|TestCancelGraceDoesNotResolveIdleTurn|TestCancelGraceNeverDoubleResolves|TestCancelResolvesCancelledOnFailedTerminal|TestCancelRacingCompletedStaysCompleted|TestStallWatchdogTripsOnSilentTurn|TestOrphanedBackendSendSelfHeals|TestResumedSessionStallSeam|TestResumedSessionOrphanRecovery|TestOrcaCapabilityGateUsesResume|TestSessionResumeEmitsCommandCatalog|TestResumeRefusalsStartNoSilentAuth|TestResumedUnauthenticatedSnapshotRefusesModelCommand|TestResumedCodingPlanSessionEmitsOneCatalogFrame)$' ./internal/acpfront ./internal/turn
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	6.953s
+ok  	github.com/Djarvur/zcode-acp/internal/turn	1.686s
+
+# [8] affected package race suites
+# command: go test -race -count=1 ./internal/acpport ./internal/turn ./internal/acpfront
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpport	5.114s
+ok  	github.com/Djarvur/zcode-acp/internal/turn	7.918s
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	126.257s
+# [9] scope gate (plan Task 3 verify, verbatim; exit 0 = no tracked path outside files_modified and the exempted evidence prefix)
+# command: test -s .planning/tdd/261128-cwy-base.txt && git diff --name-only "$(cat .planning/tdd/261128-cwy-base.txt)" > .planning/tdd/261128-cwy-changed.txt && test "$(grep -v -E '^(internal/acpfront/resumeauth_test\.go|internal/acpfront/lifecycle\.go|internal/acpfront/auth\.go|internal/acpfront/authbudget_unix\.go|internal/acpfront/authbudget_windows\.go|docs/protocol/acp-client-dialect\.md|README\.md|\.planning/tdd/261128-cwy-[^/]+)$' .planning/tdd/261128-cwy-changed.txt | grep -c .)" -eq 0
+# exit: 0
+# starting commit: aeec9609014d25972796ec5eeeb0189727bcf404
+# run with the two documents and this record staged; the list file itself is written by the command and is not yet tracked at that moment
+# every tracked path that differs from the starting commit:
+#   .planning/tdd/261128-cwy-base.txt
+#   .planning/tdd/261128-cwy-task1-red.json
+#   .planning/tdd/261128-cwy-task1-red.txt
+#   .planning/tdd/261128-cwy-task2-green.txt
+#   .planning/tdd/261128-cwy-task2-mutations.txt
+#   .planning/tdd/261128-cwy-task3-gates.txt
+#   README.md
+#   docs/protocol/acp-client-dialect.md
+#   internal/acpfront/auth.go
+#   internal/acpfront/authbudget_unix.go
+#   internal/acpfront/authbudget_windows.go
+#   internal/acpfront/lifecycle.go
+#   internal/acpfront/resumeauth_test.go
+# paths outside the exemptions:
+#   (none)
+
+# [10] planning-directory gate (plan Task 1 and Task 3 verify; this item's PLAN.md and SUMMARY.md are never committed by the executor)
+# command: CWY_TRACKED=$(git ls-files -- '.planning/quick/261128-cwy-fix-after-orca-is-restarted-the-session-is-restored-through/') && test -z "$CWY_TRACKED"
+# exit: 0
+# tracked paths under that directory: (none)
+
+# [11] unchanged by this item (checked against the starting commit)
+# command: git diff --quiet "$(cat .planning/tdd/261128-cwy-base.txt)" -- go.mod go.sum internal/acpport/agent.go internal/turn/machine.go
+# exit: 0
+

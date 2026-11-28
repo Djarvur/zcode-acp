@@ -640,6 +640,38 @@ itself (the rule above) was read in `src/main/acp/protocol/acp-session-setup.ts`
 `structured-agent-session-host-assembly-Cu5vgS2s.js` (function `Cz`) [V-SRC repo
 src/main/acp/protocol/acp-session-setup.ts#L72-L98 @aa7e2b6f06b].
 
+A restored chat always runs in a fresh wrapper process (added 2026-11-28). Orca ends the agent
+process when the person presses Stop — the Stop records the cause as `user-stop` and the child's
+exit as `closed by Orca` — and stops every provider child again when the app quits or restarts, so
+the chat's next prompt reaches a new process through `session/resume`
+[V-SRC repo src/main/native-chat/agent-session-wire/operations/structured-agent-session-chat-stop.ts#L107-L114 @aa7e2b6f06b]
+[V-SRC repo src/main/native-chat/agent-session-wire/termination/structured-agent-session-child-close.ts#L45-L50 @aa7e2b6f06b]
+[V-SRC repo src/main/core-desktop/desktop-core-shutdown.ts#L93-L95 @aa7e2b6f06b].
+Orca's session setup calls `authenticate` only after a request fails with the auth-required error —
+the call sits in the catch arm of `src/main/acp/protocol/acp-session-setup.ts` — and passes no
+request timeout for session setup (`src/main/acp/protocol/acp-session-runtime.ts#L160`,
+`src/main/acp/protocol/acp-session-call.ts#L17-L22`); the client's one other `authenticate` call
+belongs to its grok text-task flow, not to this card
+[V-SRC repo src/main/acp/protocol/acp-session-setup.ts#L100-L126 @aa7e2b6f06b]
+[V-SRC repo src/main/acp/text-task/acp-text-task.ts#L213-L218 @aa7e2b6f06b].
+The specification defines
+[protocol-driven authentication](https://agentclientprotocol.com/protocol/v1/authentication): when
+an Agent requires authentication and the selected method uses that flow, the Client calls
+`authenticate` with the advertised method. In the installed 1.4.280 bundle the chunks
+`antigravity-chat-route-DP7u0C1q.js` (the catch arm) and
+`structured-agent-session-host-assembly-Cu5vgS2s.js` (the Stop handling) carry the same logic; the
+absence of a request timeout was read in the source only. This wrapper never answers auth-required,
+so until 2026-11-28 its resume path ran no authentication at all, and the settings snapshot it
+records for a restored chat came straight from the resume reply. The client applies the chat's model
+as a hidden prompt before the person's message (`src/main/acp/turns/acp-model-command.ts`,
+`src/main/acp/session/acp-structured-session-adapter.ts#L124-L150`) and rejects that message when
+the command is refused; the wrapper validates that command against the recorded snapshot alone, so
+the command's outcome follows what the reply lists. The wrapper now runs the same
+silent authenticate chain before the backend `session/resume` that it runs before
+`session/create`, under the same budget; a failed chain still resumes the session
+unauthenticated. The client rules in this paragraph were read in the public Orca source at
+commit `aa7e2b6f06b`; none of it was observed live.
+
 ## Live config-option updates (2026-11-25)
 
 After a confirmed backend provider-catalog refresh, the wrapper sends each active
