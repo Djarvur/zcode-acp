@@ -3,6 +3,7 @@ package acpport
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
@@ -25,6 +26,10 @@ const (
 	elicitPlanPrompt   = "Approve this plan?"
 	elicitPlanDesc     = "Exit plan mode and start implementation."
 	elicitAccept       = "accept"
+	elicitOtherConst   = "other"
+	elicitOtherTitle   = "Other"
+	elicitOtherSuffix  = "_other"
+	elicitTypedAnswer  = "Use Redis instead"
 )
 
 // elicitOrdinaryParams is the ordinary AskUserQuestion wire body: no
@@ -74,6 +79,216 @@ func planApprovalAsk() UserInputAsk {
 // the answer identity and the label is the display title.
 func planApprovalOption() UserInputOption {
 	return UserInputOption{Value: elicitApproveValue, Label: elicitApproveLabel, Description: elicitPlanDesc}
+}
+
+// ordinaryAsk decodes the ordinary AskUserQuestion params body, failing the
+// test on a broken fixture.
+func ordinaryAsk(t *testing.T) UserInputAsk {
+	t.Helper()
+
+	ask, err := DecodeUserInputAsk(json.RawMessage(elicitOrdinaryParams))
+	if err != nil {
+		t.Fatalf("decode ordinary: %v", err)
+	}
+
+	return ask
+}
+
+// assertOtherChoice locks one enum option as the automatic Other choice.
+func assertOtherChoice(t *testing.T, opt acp.EnumOption) {
+	t.Helper()
+
+	if opt.Const != elicitOtherConst || opt.Title != elicitOtherTitle {
+		t.Fatalf("option = %+v, want the Other choice (const %q, title %q)", opt, elicitOtherConst, elicitOtherTitle)
+	}
+}
+
+// formSchemaJSON returns the built form's requestedSchema as decoded JSON:
+// the wire-shape locks ride the bytes the client parses — the SDK union
+// marshals its own variant tag — not the Go structs.
+func formSchemaJSON(t *testing.T, req acp.CreateElicitationRequest) map[string]any {
+	t.Helper()
+
+	if req.Form == nil {
+		t.Fatal("the elicitation carries no form")
+	}
+
+	raw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("marshal the elicitation: %v", err)
+	}
+
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("decode the elicitation JSON: %v", err)
+	}
+
+	schema, ok := decoded["requestedSchema"].(map[string]any)
+	if !ok {
+		t.Fatalf("the elicitation JSON carries no form schema: %s", raw)
+	}
+
+	return schema
+}
+
+// formPropertiesJSON returns the built form's properties object as decoded
+// JSON.
+func formPropertiesJSON(t *testing.T, req acp.CreateElicitationRequest) map[string]any {
+	t.Helper()
+
+	return requireJSONObject(t, formSchemaJSON(t, req), "properties")
+}
+
+// formOneOfJSON returns the built form's q1.oneOf choice list as decoded
+// option objects.
+func formOneOfJSON(t *testing.T, req acp.CreateElicitationRequest) []map[string]any {
+	t.Helper()
+
+	return requireJSONArray(t, requireJSONObject(t, formPropertiesJSON(t, req), "q1"), "oneOf")
+}
+
+// requireJSONObject returns the named object member of a decoded JSON
+// object, failing the test when it is absent or not an object.
+func requireJSONObject(t *testing.T, parent map[string]any, key string) map[string]any {
+	t.Helper()
+
+	child, ok := parent[key].(map[string]any)
+	if !ok {
+		t.Fatalf("JSON %q = %#v, want an object", key, parent[key])
+	}
+
+	return child
+}
+
+// requireJSONArray returns the named array member of a decoded JSON object,
+// every element being an object.
+func requireJSONArray(t *testing.T, parent map[string]any, key string) []map[string]any {
+	t.Helper()
+
+	members, ok := parent[key].([]any)
+	if !ok {
+		t.Fatalf("JSON %q = %#v, want an array", key, parent[key])
+	}
+
+	items := make([]map[string]any, 0, len(members))
+	for i, member := range members {
+		item, ok := member.(map[string]any)
+		if !ok {
+			t.Fatalf("JSON %q[%d] = %#v, want an object", key, i, member)
+		}
+
+		items = append(items, item)
+	}
+
+	return items
+}
+
+// requireJSONString returns the named string member of a decoded JSON
+// object.
+func requireJSONString(t *testing.T, parent map[string]any, key string) string {
+	t.Helper()
+
+	member, ok := parent[key].(string)
+	if !ok {
+		t.Fatalf("JSON %q = %#v, want a string", key, parent[key])
+	}
+
+	return member
+}
+
+// oneOfConsts lists the const values of a decoded choice list, in order.
+func oneOfConsts(t *testing.T, options []map[string]any) []string {
+	t.Helper()
+
+	consts := make([]string, 0, len(options))
+	for _, opt := range options {
+		consts = append(consts, requireJSONString(t, opt, "const"))
+	}
+
+	return consts
+}
+
+// assertTrailingOtherChoice locks the last entry of a decoded choice list as
+// the Other choice.
+func assertTrailingOtherChoice(t *testing.T, options []map[string]any) {
+	t.Helper()
+
+	if len(options) == 0 {
+		t.Fatal("the choice list is empty, want the trailing Other choice")
+	}
+
+	assertOtherChoice(t, acp.EnumOption{
+		Const: requireJSONString(t, options[len(options)-1], "const"),
+		Title: requireJSONString(t, options[len(options)-1], "title"),
+	})
+}
+
+// assertOtherCompanionJSON locks a question's qN_other text companion on the
+// built form's JSON: a plain string property with no enum, oneOf or format.
+func assertOtherCompanionJSON(t *testing.T, req acp.CreateElicitationRequest, key string) {
+	t.Helper()
+
+	companion := requireJSONObject(t, formPropertiesJSON(t, req), key+elicitOtherSuffix)
+	if got := requireJSONString(t, companion, "type"); got != "string" {
+		t.Fatalf("%s%s type = %q, want a plain string property", key, elicitOtherSuffix, got)
+	}
+
+	for _, constraint := range []string{"enum", "oneOf", "format"} {
+		if _, ok := companion[constraint]; ok {
+			t.Fatalf("%s%s carries %q = %#v, want a free-text field",
+				key, elicitOtherSuffix, constraint, companion[constraint])
+		}
+	}
+}
+
+// acceptWith builds the client's accept response over one content map.
+func acceptWith(content map[string]acp.ElicitationContentValue) acp.CreateElicitationResponse {
+	return acp.CreateElicitationResponse{Accept: &acp.CreateElicitationAccept{
+		Action:  elicitAccept,
+		Content: content,
+	}}
+}
+
+// singlePick is the client's accept content holding only the q1 string pick.
+func singlePick(picked string) map[string]acp.ElicitationContentValue {
+	return map[string]acp.ElicitationContentValue{
+		"q1": acp.NewElicitationContentValueString(picked),
+	}
+}
+
+// withTyped adds the q1_other typed companion to an accept content map — the
+// pick stays whatever the map already holds, so a nil map is typed text with
+// no pick at all.
+func withTyped(content map[string]acp.ElicitationContentValue,
+	typed string,
+) map[string]acp.ElicitationContentValue {
+	if content == nil {
+		content = map[string]acp.ElicitationContentValue{}
+	}
+
+	content["q1"+elicitOtherSuffix] = acp.NewElicitationContentValueString(typed)
+
+	return content
+}
+
+// assertAnswer locks one mapped outcome: accept, with the question answered
+// by want — a blank want demands no entry at all, because a blank answer is
+// never sent.
+func assertAnswer(t *testing.T, out UserInputOutcome, question, want string) {
+	t.Helper()
+
+	if out.Action != elicitAccept {
+		t.Fatalf("action = %q, want %q", out.Action, elicitAccept)
+	}
+
+	got, ok := out.Answers[question]
+	if want == "" && ok {
+		t.Fatalf("answers[%s] = %q, want no entry for the question", question, got)
+	}
+
+	if want != "" && got != want {
+		t.Fatalf("answers[%s] = %q, want %q", question, got, want)
+	}
 }
 
 // requireStringProperty returns the named string property of the form or
@@ -171,12 +386,38 @@ func TestBuildElicitationRequest(t *testing.T) {
 	}
 
 	props := req.Form.RequestedSchema.Properties
-	if len(props) != 2 {
-		t.Fatalf("schema properties = %d, want 2 (one per question)", len(props))
+	if len(props) != 4 {
+		t.Fatalf("schema properties = %d, want 4 (one per question plus its Other companion)", len(props))
 	}
 
 	assertSingleSelect(t, props)
 	assertMultiSelect(t, props)
+}
+
+// TestBuildElicitationRequestOtherChoice locks the ordinary ask's wire shape
+// on the JSON the client parses: q1.oneOf lists the agent's options and then
+// the Other choice, q1_other is a plain string companion with no enum, oneOf
+// or format, and nothing is required — every question stays skippable.
+func TestBuildElicitationRequestOtherChoice(t *testing.T) {
+	req := BuildElicitationRequest(ordinaryAsk(t))
+
+	options := formOneOfJSON(t, req)
+	if len(options) != 3 {
+		t.Fatalf("q1 oneOf = %d entries (%q), want the two options plus the Other choice",
+			len(options), oneOfConsts(t, options))
+	}
+
+	got, want := oneOfConsts(t, options), []string{elicitVerify, elicitExit, elicitOtherConst}
+	if !slices.Equal(got, want) {
+		t.Fatalf("q1 oneOf consts = %q, want %q", got, want)
+	}
+
+	assertTrailingOtherChoice(t, options)
+	assertOtherCompanionJSON(t, req, "q1")
+
+	if _, ok := formSchemaJSON(t, req)["required"]; ok {
+		t.Fatal("the schema lists required properties, want none (every question stays skippable)")
+	}
 }
 
 // TestBuildElicitationRequestPlanApproval locks the plan-approval arm: the
@@ -210,8 +451,8 @@ func assertSingleSelect(t *testing.T, props map[string]acp.ElicitationPropertySc
 		t.Fatalf("q1 title = %+v, want the question text", single.String.Title)
 	}
 
-	if len(single.String.OneOf) != 2 {
-		t.Fatalf("q1 oneOf = %+v, want the two titled options", single.String.OneOf)
+	if len(single.String.OneOf) != 3 {
+		t.Fatalf("q1 oneOf = %+v, want the two titled options plus the Other choice", single.String.OneOf)
 	}
 
 	if single.String.OneOf[0].Const != elicitVerify || single.String.OneOf[0].Title != elicitVerify {
@@ -221,10 +462,17 @@ func assertSingleSelect(t *testing.T, props map[string]acp.ElicitationPropertySc
 	if single.String.OneOf[0].Description == nil || *single.String.OneOf[0].Description != "verify phase one" {
 		t.Fatalf("q1 option[0] description = %+v, want the option description", single.String.OneOf[0].Description)
 	}
+
+	assertOtherChoice(t, single.String.OneOf[2])
+
+	companion, ok := props["q1"+elicitOtherSuffix]
+	if !ok || companion.String == nil {
+		t.Fatalf("q1_other property missing or not a string variant: %+v", companion)
+	}
 }
 
-// assertMultiSelect locks the q2 property: the titled array variant with
-// the two label options.
+// assertMultiSelect locks the q2 property: the titled array variant with the
+// two label options plus the Other choice, and its Other companion.
 func assertMultiSelect(t *testing.T, props map[string]acp.ElicitationPropertySchema) {
 	t.Helper()
 
@@ -233,8 +481,15 @@ func assertMultiSelect(t *testing.T, props map[string]acp.ElicitationPropertySch
 		t.Fatalf("q2 property missing or not a titled array variant: %+v", multi)
 	}
 
-	if len(multi.Array.Items.Titled.AnyOf) != 2 {
-		t.Fatalf("q2 anyOf = %+v, want the two titled options", multi.Array.Items.Titled.AnyOf)
+	if len(multi.Array.Items.Titled.AnyOf) != 3 {
+		t.Fatalf("q2 anyOf = %+v, want the two titled options plus the Other choice", multi.Array.Items.Titled.AnyOf)
+	}
+
+	assertOtherChoice(t, multi.Array.Items.Titled.AnyOf[2])
+
+	companion, ok := props["q2"+elicitOtherSuffix]
+	if !ok || companion.String == nil {
+		t.Fatalf("q2_other property missing or not a string variant: %+v", companion)
 	}
 }
 
@@ -292,6 +547,35 @@ func TestMapElicitationOutcome(t *testing.T) {
 	cancel := acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{Action: "cancel"}}
 	if out := MapElicitationOutcome(cancel, ask); out.Action != "cancel" {
 		t.Fatalf("cancel mapped to %q", out.Action)
+	}
+}
+
+// TestMapElicitationOutcomeOtherAnswer locks the typed-answer mapping for a
+// single-select question: the Other marker resolves to the typed text, a
+// listed option maps back verbatim, and the marker with blank or missing
+// typed text leaves the question unanswered — the marker is never an answer.
+func TestMapElicitationOutcomeOtherAnswer(t *testing.T) {
+	ask := ordinaryAsk(t)
+
+	tests := []struct {
+		name    string
+		content map[string]acp.ElicitationContentValue
+		want    string // blank: the question carries no entry
+	}{
+		{
+			name:    "the Other marker with typed text",
+			content: withTyped(singlePick(elicitOtherConst), elicitTypedAnswer),
+			want:    elicitTypedAnswer,
+		},
+		{name: "a listed option", content: singlePick(elicitExit), want: elicitExit},
+		{name: "the Other marker with blank typed text", content: withTyped(singlePick(elicitOtherConst), "  ")},
+		{name: "the Other marker alone", content: singlePick(elicitOtherConst)},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAnswer(t, MapElicitationOutcome(acceptWith(tc.content), ask), elicitPhaseQ, tc.want)
+		})
 	}
 }
 
@@ -477,8 +761,8 @@ func assertOrdinaryRoundTrip(t *testing.T) {
 	}
 
 	prop := requireStringProperty(t, sent)
-	if len(prop.OneOf) != 2 {
-		t.Fatalf("q1 oneOf = %+v, want the two label options", prop.OneOf)
+	if len(prop.OneOf) != 3 {
+		t.Fatalf("q1 oneOf = %+v, want the two label options plus the Other choice", prop.OneOf)
 	}
 
 	if prop.OneOf[1].Const != elicitExit || prop.OneOf[1].Title != elicitExit {
