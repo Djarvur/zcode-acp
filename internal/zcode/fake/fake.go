@@ -77,10 +77,17 @@ type server struct {
 
 	revMu   sync.Mutex
 	reverse map[string]chan zcode.Envelope
-	nextRev atomic.Int64
-	closed  chan struct{}
-	ruleMu  sync.Mutex
-	latchMu sync.Mutex
+	// reverseMethod records each pending reverse's method under its id key
+	// (the auto-continue gate reads it at answer time), and askAutoContinueOff
+	// latches the host's runtime-preferences reply carrying the preference as
+	// false — once set, no ask auto-continue timer is armed (the backend's
+	// default-on rule switched off at the handshake). Both guarded by revMu.
+	reverseMethod      map[string]string
+	askAutoContinueOff bool
+	nextRev            atomic.Int64
+	closed             chan struct{}
+	ruleMu             sync.Mutex
+	latchMu            sync.Mutex
 
 	// latchUntil is the expiry instant of the scripted turn latch (zero time
 	// = never armed): a session/send arriving before it is answered with the
@@ -109,10 +116,11 @@ type server struct {
 // Serve does not close rw; the caller owns the stream lifecycle.
 func Serve(rw io.ReadWriteCloser, sc *Scenario) (Transcript, error) {
 	s := &server{
-		rw:      rw,
-		sc:      sc,
-		reverse: make(map[string]chan zcode.Envelope),
-		closed:  make(chan struct{}),
+		rw:            rw,
+		sc:            sc,
+		reverse:       make(map[string]chan zcode.Envelope),
+		reverseMethod: make(map[string]string),
+		closed:        make(chan struct{}),
 	}
 
 	return s.run()
@@ -292,6 +300,7 @@ func (s *server) runReverse(r *Reverse) {
 
 	s.revMu.Lock()
 	s.reverse[id.Key()] = answer
+	s.reverseMethod[id.Key()] = r.Method
 	s.revMu.Unlock()
 
 	s.write(&zcode.Envelope{ID: id, Method: r.Method, Params: r.Params})
@@ -305,21 +314,53 @@ func (s *server) runReverse(r *Reverse) {
 		go s.runReannounce(r, done)
 	}
 
-	s.awaitReverse(r, id, answer)
+	s.awaitReverseMode(r, id, answer, true)
 }
 
 // awaitReverse blocks until the answer for id arrives, the reverse's
 // timeout_ms elapses, or the stream closes — whichever is first. An answered
 // reverse whose payload mismatches the declared expect_answer fails the run;
-// an unanswered one is recorded honestly as a transcript note.
+// an unanswered one is recorded honestly as a transcript note. Re-announce
+// envelopes ride the same wait without the auto-continue model (only the
+// first envelope owns the declared expectation).
 func (s *server) awaitReverse(r *Reverse, id *zcode.ID, answer chan zcode.Envelope) {
+	s.awaitReverseMode(r, id, answer, false)
+}
+
+// awaitReverseMode is awaitReverse's full body plus the modeled backend
+// auto-continue: with model set, the reverse's ask_auto_resolution_ms is
+// positive and the host left askUserQuestionAutoResolutionEnabled unset, a
+// third timer is armed beside the timeout and the stream-close arms; when it
+// fires the reverse is forgotten (a late reply is dropped the way the real
+// backend drops it), the auto-continued note is recorded, and a declared
+// expect_answer fails the run — then the wait returns, so the rule's
+// remaining side effects run and the turn goes on, as the real turn does.
+func (s *server) awaitReverseMode(r *Reverse, id *zcode.ID, answer chan zcode.Envelope, model bool) {
 	timer := time.NewTimer(time.Duration(r.TimeoutMs) * time.Millisecond)
 	defer timer.Stop()
+
+	var autoContinue <-chan time.Time
+
+	if model && r.AskAutoResolutionMs > 0 && !s.askAutoContinueDisabled() {
+		auto := time.NewTimer(time.Duration(r.AskAutoResolutionMs) * time.Millisecond)
+		defer auto.Stop()
+
+		autoContinue = auto.C
+	}
 
 	select {
 	case env := <-answer:
 		s.forgetReverse(id)
 		s.checkExpectation(r, env)
+
+	case <-autoContinue:
+		s.forgetReverse(id)
+		s.record(DirNote, fmt.Sprintf("reverse %s %s %s at %dms (the host left askUserQuestionAutoResolutionEnabled unset)",
+			r.Method, id.Key(), NoteAskAutoContinued, r.AskAutoResolutionMs))
+
+		if r.ExpectAnswer != nil {
+			s.setErr(fmt.Errorf("%w: %s %s", ErrAskAutoContinued, r.Method, id.Key()))
+		}
 
 	case <-timer.C:
 		s.forgetReverse(id)
@@ -329,6 +370,16 @@ func (s *server) awaitReverse(r *Reverse, id *zcode.ID, answer chan zcode.Envelo
 		s.forgetReverse(id)
 		s.drainOrphan(r, id, answer)
 	}
+}
+
+// askAutoContinueOff reports whether the host's runtime-preferences reply
+// switched the auto-continue off (guarded by revMu — the flag is written on
+// the reply path and read on every modeled ask's wait).
+func (s *server) askAutoContinueDisabled() bool {
+	s.revMu.Lock()
+	defer s.revMu.Unlock()
+
+	return s.askAutoContinueOff
 }
 
 // runReannounce re-issues the reverse's same method and params under NEW
@@ -363,6 +414,7 @@ func (s *server) runReannounce(r *Reverse, done <-chan struct{}) {
 
 		s.revMu.Lock()
 		s.reverse[id.Key()] = answer
+		s.reverseMethod[id.Key()] = r.Method
 		s.revMu.Unlock()
 
 		s.wg.Add(1)
@@ -390,10 +442,20 @@ func (s *server) drainOrphan(r *Reverse, id *zcode.ID, answer chan zcode.Envelop
 }
 
 // resolveReverse delivers a host reply to the pending reverse request with
-// the same canonical id key. Unsolicited replies are dropped.
+// the same canonical id key. Unsolicited replies are dropped. A reply to the
+// runtime-preferences reverse carrying askUserQuestionAutoResolutionEnabled
+// as the boolean false latches the auto-continue gate off — the backend's
+// session-start handshake applies the host's value before the runtime can
+// issue a first question, so the latch precedes every modeled ask.
 func (s *server) resolveReverse(env zcode.Envelope) {
 	s.revMu.Lock()
 	answer, ok := s.reverse[env.ID.Key()]
+
+	if ok && s.reverseMethod[env.ID.Key()] == zcode.MethodRequestRuntimePreferences &&
+		replyDisablesAskAutoContinue(env.Result) {
+		s.askAutoContinueOff = true
+	}
+
 	s.revMu.Unlock()
 
 	if !ok {
@@ -407,12 +469,27 @@ func (s *server) resolveReverse(env zcode.Envelope) {
 	}
 }
 
+// replyDisablesAskAutoContinue reports whether a reverse reply's result is a
+// JSON object whose member askUserQuestionAutoResolutionEnabled is the
+// boolean false — the three-field host reply this bridge sends.
+func replyDisablesAskAutoContinue(result json.RawMessage) bool {
+	var obj map[string]any
+	if err := json.Unmarshal(result, &obj); err != nil {
+		return false
+	}
+
+	off, present := obj["askUserQuestionAutoResolutionEnabled"].(bool)
+
+	return present && !off
+}
+
 // forgetReverse deregisters a pending reverse request.
 func (s *server) forgetReverse(id *zcode.ID) {
 	s.revMu.Lock()
 	defer s.revMu.Unlock()
 
 	delete(s.reverse, id.Key())
+	delete(s.reverseMethod, id.Key())
 }
 
 // checkExpectation validates a reverse answer against the declared

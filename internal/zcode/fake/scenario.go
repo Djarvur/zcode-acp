@@ -15,6 +15,20 @@ import (
 // failure; the message names the offending field (fail-loud style).
 var errInvalidScenario = errors.New("invalid scenario")
 
+// methodRequestUserInput is the reverse method the auto-continue model
+// applies to: the backend times ordinary AskUserQuestion asks only.
+const methodRequestUserInput = "interaction/requestUserInput"
+
+// ErrAskAutoContinued is the run-error sentinel for a reverse the model
+// treated as auto-continued: the scripted window elapsed before the expected
+// answer arrived, so the run fails with it — the real backend committed an
+// empty answer and dropped the late reply.
+var ErrAskAutoContinued = errors.New("fake: ask auto-continued before the expected answer arrived")
+
+// NoteAskAutoContinued is the transcript marker of the auto-continue model's
+// note line — the marker the tests count.
+const NoteAskAutoContinued = "auto-continued"
+
 // Scenario is the declarative scripting surface (D-01): a request table
 // with per-request replies and ordered side effects, an unknown-method
 // reply, and the stdin-EOF drain window. Schema keys are snake_case (the
@@ -86,12 +100,24 @@ type Emit struct {
 // mechanics (05-RESEARCH.md Pattern 2): the same method and params
 // re-issued under NEW wire ids while the first envelope keeps the
 // registered expect_answer.
+//
+// AskAutoResolutionMs models the backend's ask auto-continue: the backend
+// gives an ordinary AskUserQuestion a window and then commits an empty
+// answer. A reverse still unanswered after this many milliseconds is
+// treated as auto-continued by the server — the reverse is forgotten so a
+// late reply is dropped the way the real backend drops it, a note is
+// recorded, and a declared expect_answer fails the run. The timer is armed
+// only when the host's reply to an earlier session/requestRuntimePreferences
+// reverse did not set askUserQuestionAutoResolutionEnabled to false, which
+// is the backend's default-on rule.
 type Reverse struct {
 	Method       string          `json:"method"`
 	Params       json.RawMessage `json:"params"`
 	TimeoutMs    int             `json:"timeout_ms"`
 	ExpectAnswer *Reply          `json:"expect_answer,omitempty"`
 	Reannounce   *Reannounce     `json:"reannounce,omitempty"`
+
+	AskAutoResolutionMs int `json:"ask_auto_resolution_ms,omitempty"`
 }
 
 // Reannounce scripts a reverse request's re-announce schedule: the same
@@ -293,7 +319,8 @@ func (e *Emit) validate(where string) error {
 	return nil
 }
 
-// validate checks one reverse side effect (timeout, compact payloads).
+// validate checks one reverse side effect (timeout, compact payloads, the
+// auto-continue model's field rules).
 func (r *Reverse) validate(where string) error {
 	if r.Method == "" {
 		return fmt.Errorf("%w: %s.reverse.method required", errInvalidScenario, where)
@@ -305,6 +332,12 @@ func (r *Reverse) validate(where string) error {
 
 	if r.TimeoutMs <= 0 {
 		return fmt.Errorf("%w: %s.reverse.timeout_ms must be > 0", errInvalidScenario, where)
+	}
+
+	if r.AskAutoResolutionMs != 0 {
+		if err := r.validateAutoResolution(where); err != nil {
+			return err
+		}
 	}
 
 	if err := compactRaw(&r.Params); err != nil {
@@ -324,6 +357,46 @@ func (r *Reverse) validate(where string) error {
 	}
 
 	return nil
+}
+
+// validateAutoResolution enforces the ask_auto_resolution_ms field rules:
+// a positive value, the user-input method only, and no schema.interaction
+// discriminator (the backend times ordinary questions only — plan approval
+// and the other interaction asks are never auto-continued).
+func (r *Reverse) validateAutoResolution(where string) error {
+	if r.AskAutoResolutionMs <= 0 {
+		return fmt.Errorf("%w: %s.reverse.ask_auto_resolution_ms must be > 0", errInvalidScenario, where)
+	}
+
+	if r.Method != methodRequestUserInput {
+		return fmt.Errorf("%w: %s.reverse.ask_auto_resolution_ms is only defined for %s",
+			errInvalidScenario, where, methodRequestUserInput)
+	}
+
+	if reverseAskDiscriminated(r.Params) {
+		return fmt.Errorf("%w: %s.reverse.ask_auto_resolution_ms is not defined for an ask "+
+			"carrying a schema.interaction discriminator", errInvalidScenario, where)
+	}
+
+	return nil
+}
+
+// reverseAskDiscriminated reports whether a reverse's params carry a
+// schema.interaction discriminator — a JSON object whose member schema holds
+// a non-empty string member interaction. Undecodable params are not
+// discriminated (the loader's own compaction would have rejected them).
+func reverseAskDiscriminated(params json.RawMessage) bool {
+	var decoded struct {
+		Schema *struct {
+			Interaction string `json:"interaction"`
+		} `json:"schema"`
+	}
+
+	if err := json.Unmarshal(params, &decoded); err != nil {
+		return false
+	}
+
+	return decoded.Schema != nil && decoded.Schema.Interaction != ""
 }
 
 // validate checks one re-announce schedule: a positive count (a zero count
