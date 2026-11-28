@@ -244,8 +244,9 @@ func BuildElicitationRequest(ask UserInputAsk) acp.CreateElicitationRequest {
 // MapElicitationOutcome translates the client's elicitation outcome into
 // the neutral ask outcome: accept content keys (q1..qn) resolve back to
 // the question texts with the selected identity — the label for ordinary
-// asks (the typed Other answer in place of its label), the wire value for
-// plan approval (multi-select joins ", ") — and the free-text arm answers
+// asks (the typed Other answer in place of its label, and typed text alone
+// answering a question even without a pick), the wire value for plan
+// approval (multi-select joins ", ") — and the free-text arm answers
 // content.answer via the answer map's prompt key (the broker's compat slot).
 // decline/cancel pass verbatim.
 func MapElicitationOutcome(resp acp.CreateElicitationResponse, ask UserInputAsk) UserInputOutcome {
@@ -256,10 +257,24 @@ func MapElicitationOutcome(resp acp.CreateElicitationResponse, ask UserInputAsk)
 		for i, q := range ask.Questions {
 			v, ok := resp.Accept.Content[elicitKey(i)]
 			if !ok {
+				// No pick at all: an ordinary ask answers with the typed text.
+				if offersOtherChoice(ask.Interaction) {
+					typed := typedAnswerFor(resp.Accept.Content, elicitKey(i))
+					setResolvedAnswer(answers, q, resolveTypedSelection(q, nil, typed))
+				}
+
 				continue
 			}
 
 			if v.StringArray != nil {
+				// An ordinary ask resolves the Other markers before the join.
+				if offersOtherChoice(ask.Interaction) {
+					typed := typedAnswerFor(resp.Accept.Content, elicitKey(i))
+					setResolvedAnswer(answers, q, resolveTypedSelection(q, []string(*v.StringArray), typed))
+
+					continue
+				}
+
 				selected := make([]string, 0, len(*v.StringArray))
 				for _, s := range *v.StringArray {
 					selected = append(selected, answerSelection(ask.Interaction, q.Options, s))
