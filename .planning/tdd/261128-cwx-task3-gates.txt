@@ -1,0 +1,51 @@
+# 261128-cwx Task 3 gates (recorded after the documentation edit, before its commit)
+# Each block gives the command, its exit code, and its unmodified console output (stdout and stderr).
+
+# [1] documentation gate
+# command: go run ./cmd/check-docs
+# exit: 0
+
+# [2] content gates (plan Task 3 verify; each count must be >= 1)
+# command: sed -n '/^## Session restoration/,/^## Live config-option/p' docs/protocol/acp-client-dialect.md | grep -v '^#' | grep -c 'available_commands_update'
+# result: 1
+# command: sed -n '/^## The slash-command catalog surface/,$p' docs/protocol/acp-client-dialect.md | grep -v '^#' | grep -c 'session/resume'
+# result: 2
+# command: sed -n '/^### 5. The slash-command autocomplete/,/^### 6\./p' README.md | grep -v '^#' | grep -c 'session/resume'
+# result: 1
+
+# [5] build
+# command: go build ./...
+# exit: 0
+
+# [6] vet
+# command: go vet ./...
+# exit: 0
+
+# [7] strict lint, whole repository
+# command: golangci-lint run
+# exit: 0
+level=warning msg="The linter 'exhaustruct' is deprecated (since v2.13.0) due to: new major version. Replaced by exhaustruct_v5."
+0 issues.
+
+# [8] affected package race suites
+# command: go test -race -count=1 ./internal/acpport ./internal/acpfront
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpport	5.095s
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	124.899s
+
+# [9] scope gate (plan Task 3 verify, verbatim; exit 0 = no tracked path outside files_modified and the two exempted groups)
+# command: test -s .planning/tdd/261128-cwx-base.txt && git diff --name-only "$(cat .planning/tdd/261128-cwx-base.txt)" > .planning/tdd/261128-cwx-changed.txt && test "$(grep -v -E '^(internal/acpfront/catalog_resume_test\.go|internal/acpport/agent\.go|internal/acpport/types\.go|docs/protocol/acp-client-dialect\.md|README\.md|\.planning/tdd/261128-cwx-[^/]+|\.planning/quick/261128-cwx-regression-fix-orca-no-longer-shows-the-list-of-slash-comman/[^/]+)$' .planning/tdd/261128-cwx-changed.txt | grep -c .)" -eq 0
+# exit: 0
+# starting commit: 2623bf0d7569d18e42e32dda772d6705d8365246
+# every tracked path that differs from it:
+#   .planning/tdd/261128-cwx-base.txt
+#   .planning/tdd/261128-cwx-task1-red.json
+#   .planning/tdd/261128-cwx-task1-red.txt
+#   .planning/tdd/261128-cwx-task2-green.txt
+#   README.md
+#   docs/protocol/acp-client-dialect.md
+#   internal/acpfront/catalog_resume_test.go
+#   internal/acpport/agent.go
+#   internal/acpport/types.go
+# paths outside the exemptions:
+#   (none)

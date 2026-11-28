@@ -611,6 +611,35 @@ confirms the split: both load and resume restore context, while load also
 replays events. Accordingly, `session/load`, history import, and history replay
 remain unsupported here.
 
+A restored chat also receives the slash-command catalog (added 2026-11-28): every successful
+`session/resume` emits ONE `session/update` with
+`sessionUpdate: "available_commands_update"` addressed to the resumed id — the frame the create
+path emits (see The slash-command catalog surface) — and a refused resume emits none. Until
+2026-11-28 only the create path emitted it. That gap mattered because of how the client reads
+commands. Each rule in this paragraph was read in the public Orca source at commit
+`aa7e2b6f06b` and confirmed in the installed 1.4.280 bundle, the two agreeing; none of it was
+observed live. The command read for a running chat returns that chat's own live list whenever
+the session has one (even an empty one), and falls back to the at-rest discovery scan — a
+disposable process bounded at 9 s — only when it has none
+(`src/main/native-chat/agent-session-wire/options/structured-agent-session-command-reads.ts`,
+`src/main/acp/discovery/acp-session-discovery.ts`,
+`src/main/acp/discovery/acp-at-rest-commands.ts`; bundle `Rl`, `xh` and the class `Sh`, all in
+`structured-agent-session-host-assembly-Cu5vgS2s.js`) [V-SRC repo
+src/main/native-chat/agent-session-wire/options/structured-agent-session-command-reads.ts#L7-L19 @aa7e2b6f06b].
+A frame counts only when it is addressed to the resumed id: the live lane is keyed by that id
+before the request is sent (`input.lanes.create(resume.sessionId, true)` precedes
+`connection.start`), and an update is adopted only when its `sessionId` equals the lane's
+provider session id (`src/main/acp/session/start/acp-structured-handshake.ts`,
+`src/main/acp/timeline/acp-session-event-routing.ts`; bundle `Cz` and `Vz`, same chunk) [V-SRC repo
+src/main/acp/session/start/acp-structured-handshake.ts#L126 @aa7e2b6f06b] [V-SRC repo
+src/main/acp/timeline/acp-session-event-routing.ts#L17-L30 @aa7e2b6f06b]. The path selection
+itself (the rule above) was read in `src/main/acp/protocol/acp-session-setup.ts`,
+`src/main/acp/session/start/acp-structured-handshake.ts` and
+`src/main/acp/session/start/acp-session-reopen-failure.ts`, in bundle chunks
+`antigravity-chat-route-DP7u0C1q.js` (the selection and its -32601 fall-through) and
+`structured-agent-session-host-assembly-Cu5vgS2s.js` (function `Cz`) [V-SRC repo
+src/main/acp/protocol/acp-session-setup.ts#L72-L98 @aa7e2b6f06b].
+
 ## Live config-option updates (2026-11-25)
 
 After a confirmed backend provider-catalog refresh, the wrapper sends each active
@@ -666,14 +695,17 @@ agent never sent the catalog update):
   the wrapper's stamp (`18.1.9+zacp.0` source, `18.1.9+zacp.<release>` release) is on the
   enabled side.
 
-**Wrapper consequence — SHIPPED (v0.21.0 Phase 8)**: on `session/new` the wrapper emits ONE
-`session/update` with `sessionUpdate: "available_commands_update"` whose items are the ZCode
-commands (`~/.zcode/commands/*.md` + the `~/.agents/commands` compat root — the item name is
-the FILE STEM, the form the runtime provably invokes; description/argument-hint from the
-frontmatter), the ZCode skills (`~/.zcode/skills/**/SKILL.md`, the `~/.agents/skills` compat
-root, the plugin caches, and the session cwd's workspace pair — name/description from the
-SKILL.md frontmatter), and the wrapper's own `/model` — the same list for chat and discovery
-sessions; a second `session/new` emits its own frame. The zcode source's scan conventions are
+**Wrapper consequence — SHIPPED (v0.21.0 Phase 8; resume arm added 2026-11-28)**: after every
+successful `session/new` and every successful `session/resume` the wrapper emits ONE
+`session/update` with `sessionUpdate: "available_commands_update"`, addressed to the id the
+call opened, whose items are the ZCode commands
+(`~/.zcode/commands/*.md` + the `~/.agents/commands` compat root — the item name is the FILE
+STEM, the form the runtime provably invokes; description/argument-hint from the frontmatter),
+the ZCode skills (`~/.zcode/skills/**/SKILL.md`, the `~/.agents/skills` compat root, the plugin
+caches, and the session cwd's workspace pair — name/description from the SKILL.md frontmatter),
+and the wrapper's own `/model` — the same list for chat and discovery sessions; every later
+open on either path emits its own frame, and a refused `session/resume` emits none (see
+Session restoration). The zcode source's scan conventions are
 honored where the wire touches them (the four user/workspace root pairs, the lowercase stem
 dedupe, `readFrontmatter`'s name-fallback-to-dir-name); the scan depth stays at the explicit
 glob shapes for determinism. No delete-capability advertisement is required (the client's

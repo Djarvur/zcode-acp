@@ -375,7 +375,9 @@ whole gsd-* set with their argument hints), every skill
 (`~/.zcode/skills/**/SKILL.md`, the `~/.agents/skills` compat root, and the
 installed plugin caches — name/description from the SKILL.md frontmatter),
 and the built-in `/model`. The catalog rides one `available_commands_update`
-per session (the client's own discovery scan consumes it — nothing to
+per session open — after every `session/new` and every `session/resume`, so
+a chat the client restores gets its list too (the client's running chat
+consumes the frame, and so does its own discovery scan — nothing to
 configure); workspace-level command/skill dirs (`<cwd>/.zcode[/agents]`)
 join per session when present. Picking an entry sends its `/name` as the
 prompt text — exactly the form the runtime already executes.
