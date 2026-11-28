@@ -1,0 +1,58 @@
+# 261128-cwv Task 2 RED, verbose supplementary run (recorded before the Task 2 GREEN edit)
+# command: go test -race -count=1 -v -run '^(TestMapElicitationOutcomeOtherAnswerMultiSelect|TestMapElicitationOutcomeTypedTextWithoutMarker|TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks|TestUserInputAskerTypedAnswerRoundTrip|TestBuildElicitationRequestFreeText|TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks)$' ./internal/acpport
+# exit: 1
+# The plan's focused command plus TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks,
+# the guard the coordinator added for the non-ordinary-ask skip: it must pass BEFORE the GREEN edit.
+
+=== RUN   TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks
+=== RUN   TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks/plan_approval
+=== RUN   TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks/MCP_elicitation
+--- PASS: TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks (0.01s)
+    --- PASS: TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks/plan_approval (0.01s)
+    --- PASS: TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks/MCP_elicitation (0.01s)
+=== RUN   TestBuildElicitationRequestFreeText
+--- PASS: TestBuildElicitationRequestFreeText (0.00s)
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect/the_picked_labels_and_the_Other_marker
+    userinput_internal_test.go:725: answers[Which extras?] = "lint, docs, other", want "lint, docs, tests too"
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect/the_Other_marker_alone
+    userinput_internal_test.go:725: answers[Which extras?] = "other", want "tests too"
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect/a_picked_label_beside_typed_text
+    userinput_internal_test.go:725: answers[Which extras?] = "lint", want "lint, tests too"
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect/a_picked_label_and_the_Other_marker_with_no_typed_text
+    userinput_internal_test.go:725: answers[Which extras?] = "lint, other", want "lint"
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect/the_Other_marker_with_blank_typed_text
+    userinput_internal_test.go:725: answers[Which extras?] = "other", want no entry for the question
+=== RUN   TestMapElicitationOutcomeOtherAnswerMultiSelect/typed_text_with_no_pick_at_all
+    userinput_internal_test.go:725: answers[Which extras?] = "", want "tests too"
+--- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect (0.00s)
+    --- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect/the_picked_labels_and_the_Other_marker (0.00s)
+    --- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect/the_Other_marker_alone (0.00s)
+    --- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect/a_picked_label_beside_typed_text (0.00s)
+    --- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect/a_picked_label_and_the_Other_marker_with_no_typed_text (0.00s)
+    --- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect/the_Other_marker_with_blank_typed_text (0.00s)
+    --- FAIL: TestMapElicitationOutcomeOtherAnswerMultiSelect/typed_text_with_no_pick_at_all (0.00s)
+=== RUN   TestMapElicitationOutcomeTypedTextWithoutMarker
+=== RUN   TestMapElicitationOutcomeTypedTextWithoutMarker/typed_text_with_no_pick_at_all
+    userinput_internal_test.go:757: answers[Which phase?] = "", want "Use Redis instead"
+=== RUN   TestMapElicitationOutcomeTypedTextWithoutMarker/blank_typed_text_with_no_pick
+=== RUN   TestMapElicitationOutcomeTypedTextWithoutMarker/a_picked_option_outranks_the_typed_text
+--- FAIL: TestMapElicitationOutcomeTypedTextWithoutMarker (0.00s)
+    --- FAIL: TestMapElicitationOutcomeTypedTextWithoutMarker/typed_text_with_no_pick_at_all (0.00s)
+    --- PASS: TestMapElicitationOutcomeTypedTextWithoutMarker/blank_typed_text_with_no_pick (0.00s)
+    --- PASS: TestMapElicitationOutcomeTypedTextWithoutMarker/a_picked_option_outranks_the_typed_text (0.00s)
+=== RUN   TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks
+=== RUN   TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/plan_approval_with_typed_text_and_no_pick
+=== RUN   TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/MCP_elicitation_with_typed_text_and_no_pick
+=== RUN   TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/MCP_elicitation_keeps_a_single_pick_beside_typed_text
+=== RUN   TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/MCP_elicitation_keeps_a_multi-select_pick_beside_typed_text
+--- PASS: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks (0.00s)
+    --- PASS: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/plan_approval_with_typed_text_and_no_pick (0.00s)
+    --- PASS: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/MCP_elicitation_with_typed_text_and_no_pick (0.00s)
+    --- PASS: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/MCP_elicitation_keeps_a_single_pick_beside_typed_text (0.00s)
+    --- PASS: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks/MCP_elicitation_keeps_a_multi-select_pick_beside_typed_text (0.00s)
+=== RUN   TestUserInputAskerTypedAnswerRoundTrip
+--- PASS: TestUserInputAskerTypedAnswerRoundTrip (0.01s)
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpport	0.067s
+FAIL

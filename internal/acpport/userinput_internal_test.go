@@ -3,6 +3,7 @@ package acpport
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 
@@ -12,24 +13,32 @@ import (
 // The shared catalog literals (goconst): the ask shapes the build/map
 // locks replay.
 const (
-	elicitSession      = "sess-1"
-	elicitPickOne      = "Pick one"
-	elicitPhaseOne     = "verify phase one"
-	elicitPhaseQ       = "Which phase?"
-	elicitVerify       = "Verify 1"
-	elicitExit         = "Exit manager"
-	elicitExtrasQ      = "Which extras?"
-	elicitPlanApproval = "plan_approval"
-	elicitApproveLabel = "Approve"
-	elicitApproveValue = "approve"
-	elicitPlanQ        = "Exit plan mode?"
-	elicitPlanPrompt   = "Approve this plan?"
-	elicitPlanDesc     = "Exit plan mode and start implementation."
-	elicitAccept       = "accept"
-	elicitOtherConst   = "other"
-	elicitOtherTitle   = "Other"
-	elicitOtherSuffix  = "_other"
-	elicitTypedAnswer  = "Use Redis instead"
+	elicitSession        = "sess-1"
+	elicitPickOne        = "Pick one"
+	elicitPhaseOne       = "verify phase one"
+	elicitPhaseQ         = "Which phase?"
+	elicitVerify         = "Verify 1"
+	elicitExit           = "Exit manager"
+	elicitExtrasQ        = "Which extras?"
+	elicitPlanApproval   = "plan_approval"
+	elicitApproveLabel   = "Approve"
+	elicitApproveValue   = "approve"
+	elicitPlanQ          = "Exit plan mode?"
+	elicitPlanPrompt     = "Approve this plan?"
+	elicitPlanDesc       = "Exit plan mode and start implementation."
+	elicitAccept         = "accept"
+	elicitOtherConst     = "other"
+	elicitOtherTitle     = "Other"
+	elicitOtherSuffix    = "_other"
+	elicitTypedAnswer    = "Use Redis instead"
+	elicitExtraLint      = "lint"
+	elicitExtraDocs      = "docs"
+	elicitTypedExtra     = "tests too"
+	elicitMcpElicitation = "mcp_elicitation"
+	elicitMcpQ           = "Favourite colour?"
+	elicitMcpBlue        = "blue"
+	elicitMcpGreen       = "green"
+	elicitMcpTyped       = "red"
 )
 
 // elicitOrdinaryParams is the ordinary AskUserQuestion wire body: no
@@ -56,6 +65,20 @@ const elicitPlanParams = `{
 		"questions": [{"question": "` + elicitPlanQ + `", "header": "",
 			"options": [{"value": "` + elicitApproveValue + `", "label": "` + elicitApproveLabel + `",
 				"description": "` + elicitPlanDesc + `"}],
+			"multiSelect": false}]
+	}`
+
+// elicitMcpParams is the MCP elicitation wire body: the schema
+// discriminator plus one enum question whose options carry value = label on
+// purpose — the shape an MCP enum declared without enumNames arrives in (the
+// label defaults to the value). The bridge keeps label identity for every
+// interaction except plan approval, so the consts stay blue and green.
+const elicitMcpParams = `{
+		"requestId": "req-mcp", "sessionId": "` + elicitSession + `", "toolName": "McpElicitation",
+		"schema": {"interaction": "` + elicitMcpElicitation + `", "toolName": "McpElicitation"},
+		"questions": [{"question": "` + elicitMcpQ + `", "header": "",
+			"options": [{"value": "` + elicitMcpBlue + `", "label": "` + elicitMcpBlue + `"},
+				{"value": "` + elicitMcpGreen + `", "label": "` + elicitMcpGreen + `"}],
 			"multiSelect": false}]
 	}`
 
@@ -92,6 +115,55 @@ func ordinaryAsk(t *testing.T) UserInputAsk {
 	}
 
 	return ask
+}
+
+// mcpAsk decodes the MCP elicitation params body, failing the test on a
+// broken fixture — the schema discriminator must ride the decoded ask.
+func mcpAsk(t *testing.T) UserInputAsk {
+	t.Helper()
+
+	ask, err := DecodeUserInputAsk(json.RawMessage(elicitMcpParams))
+	if err != nil {
+		t.Fatalf("decode MCP elicitation: %v", err)
+	}
+
+	if ask.Interaction != elicitMcpElicitation {
+		t.Fatalf("MCP elicitation interaction = %q, want %q", ask.Interaction, elicitMcpElicitation)
+	}
+
+	return ask
+}
+
+// requireOnlyQ1 locks the built form's properties object down to the single
+// q1 question property — no Other companion rides along — and returns the
+// q1.oneOf choice list as decoded option objects.
+func requireOnlyQ1(t *testing.T, req acp.CreateElicitationRequest) []map[string]any {
+	t.Helper()
+
+	if props := formPropertiesJSON(t, req); len(props) != 1 {
+		t.Fatalf("schema properties = %d (%v), want only the q1 question property",
+			len(props), slices.Sorted(maps.Keys(props)))
+	}
+
+	return formOneOfJSON(t, req)
+}
+
+// multiPick is the client's accept content holding only the q1 string-array
+// pick.
+func multiPick(picked ...string) map[string]acp.ElicitationContentValue {
+	return map[string]acp.ElicitationContentValue{
+		"q1": acp.NewElicitationContentValueStringArray(picked...),
+	}
+}
+
+// assertNoAnswers locks an accept outcome that carries no answer entry at
+// all.
+func assertNoAnswers(t *testing.T, out UserInputOutcome) {
+	t.Helper()
+
+	if out.Action != elicitAccept || len(out.Answers) != 0 {
+		t.Fatalf("outcome = %+v, want accept with no answer entry", out)
+	}
 }
 
 // assertOtherChoice locks one enum option as the automatic Other choice.
@@ -437,6 +509,25 @@ func TestBuildElicitationRequestPlanApproval(t *testing.T) {
 	})
 }
 
+// TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks locks the scope of
+// the Other wiring on the JSON the client parses: plan approval and MCP
+// elicitation keep their exact enum — no Other choice, no text companion.
+func TestBuildElicitationRequestNoOtherOutsideOrdinaryAsks(t *testing.T) {
+	t.Run("plan approval", func(t *testing.T) {
+		options := requireOnlyQ1(t, BuildElicitationRequest(planApprovalAsk()))
+		if got, want := oneOfConsts(t, options), []string{elicitApproveValue}; !slices.Equal(got, want) {
+			t.Fatalf("q1 oneOf consts = %q, want only %q", got, want)
+		}
+	})
+
+	t.Run("MCP elicitation", func(t *testing.T) {
+		options := requireOnlyQ1(t, BuildElicitationRequest(mcpAsk(t)))
+		if got, want := oneOfConsts(t, options), []string{elicitMcpBlue, elicitMcpGreen}; !slices.Equal(got, want) {
+			t.Fatalf("q1 oneOf consts = %q, want exactly %q", got, want)
+		}
+	})
+}
+
 // assertSingleSelect locks the q1 property: the string variant with the
 // question title and the two titled oneOf options.
 func assertSingleSelect(t *testing.T, props map[string]acp.ElicitationPropertySchema) {
@@ -577,6 +668,124 @@ func TestMapElicitationOutcomeOtherAnswer(t *testing.T) {
 			assertAnswer(t, MapElicitationOutcome(acceptWith(tc.content), ask), elicitPhaseQ, tc.want)
 		})
 	}
+}
+
+// TestMapElicitationOutcomeOtherAnswerMultiSelect locks the typed-answer
+// mapping for a multi-select question: the Other marker becomes the typed
+// text after the picked labels, typed text alone answers the question (with
+// or without a pick to carry it), and the marker with blank or missing typed
+// text contributes nothing.
+func TestMapElicitationOutcomeOtherAnswerMultiSelect(t *testing.T) {
+	ask := UserInputAsk{
+		Questions: []UserInputQuestion{{
+			Question:    elicitExtrasQ,
+			MultiSelect: true,
+			Options:     []UserInputOption{{Label: elicitExtraLint}, {Label: elicitExtraDocs}},
+		}},
+	}
+
+	tests := []struct {
+		name    string
+		content map[string]acp.ElicitationContentValue
+		want    string // blank: the question carries no entry
+	}{
+		{
+			name:    "the picked labels and the Other marker",
+			content: withTyped(multiPick(elicitExtraLint, elicitExtraDocs, elicitOtherConst), elicitTypedExtra),
+			want:    "lint, docs, tests too",
+		},
+		{
+			name:    "the Other marker alone",
+			content: withTyped(multiPick(elicitOtherConst), elicitTypedExtra),
+			want:    elicitTypedExtra,
+		},
+		{
+			name:    "a picked label beside typed text",
+			content: withTyped(multiPick(elicitExtraLint), elicitTypedExtra),
+			want:    "lint, tests too",
+		},
+		{
+			name:    "a picked label and the Other marker with no typed text",
+			content: withTyped(multiPick(elicitExtraLint, elicitOtherConst), ""),
+			want:    elicitExtraLint,
+		},
+		{
+			name:    "the Other marker with blank typed text",
+			content: withTyped(multiPick(elicitOtherConst), " "),
+		},
+		{
+			name:    "typed text with no pick at all",
+			content: withTyped(nil, elicitTypedExtra),
+			want:    elicitTypedExtra,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAnswer(t, MapElicitationOutcome(acceptWith(tc.content), ask), elicitExtrasQ, tc.want)
+		})
+	}
+}
+
+// TestMapElicitationOutcomeTypedTextWithoutMarker locks typed text that
+// arrives with no Other marker for a single-select question: it answers the
+// question only when nothing was picked — even with the q1 key absent — and
+// a picked option outranks it.
+func TestMapElicitationOutcomeTypedTextWithoutMarker(t *testing.T) {
+	ask := ordinaryAsk(t)
+
+	tests := []struct {
+		name    string
+		content map[string]acp.ElicitationContentValue
+		want    string // blank: the question carries no entry
+	}{
+		{
+			name:    "typed text with no pick at all",
+			content: withTyped(nil, elicitTypedAnswer),
+			want:    elicitTypedAnswer,
+		},
+		{name: "blank typed text with no pick", content: withTyped(nil, "  ")},
+		{
+			name:    "a picked option outranks the typed text",
+			content: withTyped(singlePick(elicitExit), "leftover text"),
+			want:    elicitExit,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertAnswer(t, MapElicitationOutcome(acceptWith(tc.content), ask), elicitPhaseQ, tc.want)
+		})
+	}
+}
+
+// TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks locks the
+// other side of that scope: a non-ordinary ask never reads the typed
+// companion. A question whose pick the client left out stays unanswered
+// however non-blank the typed text is — plan approval must stay
+// allow-only-approve and an MCP enum answer must stay inside its enum — and
+// a pick beside typed text still resolves to the pick alone.
+func TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks(t *testing.T) {
+	t.Run("plan approval with typed text and no pick", func(t *testing.T) {
+		assertNoAnswers(t, MapElicitationOutcome(acceptWith(withTyped(nil, elicitApproveValue)), planApprovalAsk()))
+	})
+
+	t.Run("MCP elicitation with typed text and no pick", func(t *testing.T) {
+		assertNoAnswers(t, MapElicitationOutcome(acceptWith(withTyped(nil, elicitMcpTyped)), mcpAsk(t)))
+	})
+
+	t.Run("MCP elicitation keeps a single pick beside typed text", func(t *testing.T) {
+		content := withTyped(singlePick(elicitMcpBlue), elicitMcpTyped)
+		assertAnswer(t, MapElicitationOutcome(acceptWith(content), mcpAsk(t)), elicitMcpQ, elicitMcpBlue)
+	})
+
+	t.Run("MCP elicitation keeps a multi-select pick beside typed text", func(t *testing.T) {
+		ask := mcpAsk(t)
+		ask.Questions[0].MultiSelect = true
+
+		content := withTyped(multiPick(elicitMcpBlue, elicitMcpGreen), elicitMcpTyped)
+		assertAnswer(t, MapElicitationOutcome(acceptWith(content), ask), elicitMcpQ, "blue, green")
+	})
 }
 
 // TestMapElicitationOutcomePlanApproval locks the inverse mapping: both the
@@ -778,19 +987,38 @@ func assertOrdinaryRoundTrip(t *testing.T) {
 	}
 }
 
+// TestUserInputAskerTypedAnswerRoundTrip locks the composed decode → build →
+// client-accept → map path for a typed answer: the form the asker emits
+// carries the Other choice and its companion on the JSON the client parses,
+// and the typed text comes back under the question text.
+func TestUserInputAskerTypedAnswerRoundTrip(t *testing.T) {
+	var sent acp.CreateElicitationRequest
+	content := withTyped(singlePick(elicitOtherConst), elicitTypedAnswer)
+
+	outcome, err := NewUserInputAsker(contentAcceptor(&sent, content))(context.Background(), ordinaryAsk(t))
+	if err != nil {
+		t.Fatalf("ask: %v", err)
+	}
+
+	assertTrailingOtherChoice(t, formOneOfJSON(t, sent))
+	assertOtherCompanionJSON(t, sent, "q1")
+	assertAnswer(t, outcome, elicitPhaseQ, elicitTypedAnswer)
+}
+
 // captureAcceptor is the fake ElicitationSender: it records the built
 // request and accepts the single q1 property with the given string.
 func captureAcceptor(sent *acp.CreateElicitationRequest, selected string) ElicitationSender {
+	return contentAcceptor(sent, singlePick(selected))
+}
+
+// contentAcceptor is the fake ElicitationSender over one explicit accept
+// content: it records the built request and answers with that content.
+func contentAcceptor(sent *acp.CreateElicitationRequest,
+	content map[string]acp.ElicitationContentValue,
+) ElicitationSender {
 	return func(_ context.Context, req acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
 		*sent = req
 
-		content := map[string]acp.ElicitationContentValue{
-			"q1": acp.NewElicitationContentValueString(selected),
-		}
-
-		return acp.CreateElicitationResponse{Accept: &acp.CreateElicitationAccept{
-			Action:  elicitAccept,
-			Content: content,
-		}}, nil
+		return acceptWith(content), nil
 	}
 }
