@@ -1,0 +1,15 @@
+# 261128-cwx Task 1 RED (recorded before the Task 2 GREEN edit)
+# command: go test -race -count=1 -run '^TestSessionResumeEmitsCommandCatalog$' ./internal/acpfront
+# exit: 1
+# base commit: 2623bf0d7569d18e42e32dda772d6705d8365246
+# The lines after this header are the unmodified console output (stdout and stderr) of the command above.
+2026/11/28 15:35:49 INFO acpfront: session opened session=sess_fix1
+2026/11/28 15:35:49 INFO acpfront: session resumed session=sess_fix1
+2026/11/28 15:35:49 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 15:35:49 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 15:35:49 INFO connection closed cause="io: read/write on closed pipe"
+--- FAIL: TestSessionResumeEmitsCommandCatalog (0.01s)
+    catalog_resume_test.go:48: after one resume the client collected 0 catalog frames addressed to sess_fix1, want exactly ONE
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpfront	0.021s
+FAIL
