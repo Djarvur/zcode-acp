@@ -686,6 +686,22 @@ func (f *Front) Cancel(ctx context.Context, sessionID string) error {
 	return nil
 }
 
+// NoteHumanWait forwards one human-ask wait transition to the named
+// session's turn machine — the UserInputWaitObserver wireResponder installs
+// on the Responder (quick task 261128-sux): the machine holds the turn out
+// of the no-progress watchdog and the quiet-window fallback while a
+// requestUserInput dialog waits for the person, and gets a fresh progress
+// budget when the last ask ends. A session the front holds no machine for
+// is dropped without effect.
+func (f *Front) NoteHumanWait(sessionID, requestID string, waiting bool) {
+	st, err := f.registry.Get(sessionID)
+	if err != nil {
+		return
+	}
+
+	st.Machine.NoteHumanWait(requestID, waiting)
+}
+
 // The config-option ids the translator renders (configoptions.go) — the
 // picker's switch keys, the validation whitelist's vocabulary. The model
 // id's string doubles as the setModel params' wire key (the dialect spells

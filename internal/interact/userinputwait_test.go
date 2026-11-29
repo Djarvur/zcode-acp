@@ -20,6 +20,10 @@ import (
 	"github.com/Djarvur/zcode-acp/internal/zcode"
 )
 
+// waitDeclineSession is the decline arms' shared session id (goconst: the
+// repeated literal extracts to one source).
+const waitDeclineSession = "sess-d"
+
 // waitCall is one observer delivery: the ask's session id, its requestId and
 // the wait transition.
 type waitCall struct {
@@ -85,11 +89,65 @@ func userInputWaitEnv(id string, params json.RawMessage) zcode.Envelope {
 	}
 }
 
+// primaryServe carries one Serve outcome across a goroutine boundary.
+type primaryServe struct {
+	res     any
+	werr    *zcode.WireError
+	handled bool
+}
+
+// serveUserInputAsync runs one Serve call on a goroutine and reports the
+// outcome on the returned channel.
+func serveUserInputAsync(
+	ctx context.Context, r *interact.Responder, id string, params json.RawMessage,
+) <-chan primaryServe {
+	done := make(chan primaryServe, 1)
+
+	go func() {
+		res, werr, handled := r.Serve(ctx, userInputWaitEnv(id, params))
+		done <- primaryServe{res: res, werr: werr, handled: handled}
+	}()
+
+	return done
+}
+
+// assertOnsetCall checks the single onset delivery: the session id, the
+// requestId and waiting true.
+func assertOnsetCall(t *testing.T, calls []waitCall, session, request string) {
+	t.Helper()
+
+	if len(calls) != 1 {
+		t.Fatalf("recorded calls = %d, want exactly 1 (the onset only)", len(calls))
+	}
+
+	if calls[0].sessionID != session || calls[0].requestID != request || !calls[0].waiting {
+		t.Fatalf("onset call = %+v, want {%s %s waiting}", calls[0], session, request)
+	}
+}
+
+// assertWaitPair checks the completed span: exactly one true then one false
+// for the same session and request.
+func assertWaitPair(t *testing.T, calls []waitCall, session, request string) {
+	t.Helper()
+
+	if len(calls) != 2 {
+		t.Fatalf("recorded calls = %d, want exactly the pair", len(calls))
+	}
+
+	if !calls[0].waiting || calls[1].waiting {
+		t.Fatalf("recorded pair = [%+v %+v], want true then false", calls[0], calls[1])
+	}
+
+	if calls[0].sessionID != session || calls[1].sessionID != session ||
+		calls[0].requestID != request || calls[1].requestID != request {
+		t.Fatalf("recorded pair identities = [%+v %+v], want session %q request %q",
+			calls[0], calls[1], session, request)
+	}
+}
+
 // TestUserInputWaitObserverSpansThePrimaryAsk locks the observer pair: the
 // primary ask's span is exactly one true then one false for the same session
-// and request, a joined re-announce adds nothing, and every decline arm —
-// the asker error, the non-accept outcome, the missing asker, the
-// undecodable body — still spans the same pair.
+// and request, and a joined re-announce adds nothing.
 func TestUserInputWaitObserverSpansThePrimaryAsk(t *testing.T) {
 	rec := newWaitRecorder()
 
@@ -110,46 +168,25 @@ func TestUserInputWaitObserverSpansThePrimaryAsk(t *testing.T) {
 		`"questions":[{"question":"Which phase?","header":"Phase",` +
 		`"options":[{"value":"Verify 1","label":"Verify 1"}],"multiSelect":false}]}`)
 
-	// The primary ask on a goroutine: the observer reports the onset before
-	// the asker unblocks, with the session id and requestId dug from params.
 	primaryCtx, primaryCancel := context.WithCancel(context.Background())
 	defer primaryCancel()
 
-	primaryDone := make(chan primaryServe, 1)
-
-	go func() {
-		res, werr, handled := r.Serve(primaryCtx, userInputWaitEnv("s-primary", params))
-		primaryDone <- primaryServe{res: res, werr: werr, handled: handled}
-	}()
+	primaryDone := serveUserInputAsync(primaryCtx, r, "s-primary", params)
 
 	rec.waitOnset(t)
-
-	got := rec.snapshot()
-
-	if len(got) != 1 {
-		t.Fatalf("recorded calls = %d, want exactly 1 (the onset only)", len(got))
-	}
-
-	if got[0].sessionID != "sess-1" || got[0].requestID != "req-1" || !got[0].waiting {
-		t.Fatalf("onset call = %+v, want {sess-1 req-1 waiting}", got[0])
-	}
+	assertOnsetCall(t, rec.snapshot(), "sess-1", "req-1")
 
 	// The joined re-announce: same requestId, new wire id, parked until its
 	// context is cancelled — and it reports nothing.
 	joinCtx, joinCancel := context.WithCancel(context.Background())
 
-	joinDone := make(chan primaryServe, 1)
-
-	go func() {
-		res, werr, handled := r.Serve(joinCtx, userInputWaitEnv("s-join", params))
-		joinDone <- primaryServe{res: res, werr: werr, handled: handled}
-	}()
+	joinDone := serveUserInputAsync(joinCtx, r, "s-join", params)
 
 	joinCancel()
 	<-joinDone
 
 	if after := rec.snapshot(); len(after) != 1 {
-		t.Fatalf("recorded calls after the joined re-announce = %d, want unchanged 1 (a join reports nothing)", len(after))
+		t.Fatalf("recorded calls after the join = %d, want unchanged 1", len(after))
 	}
 
 	// The person answers: the asker unblocks, the dispatch returns the
@@ -167,113 +204,101 @@ func TestUserInputWaitObserverSpansThePrimaryAsk(t *testing.T) {
 		t.Fatalf("primary result = %v, want the accept shape", primary.res)
 	}
 
-	pair := rec.snapshot()
-
-	if len(pair) != 2 {
-		t.Fatalf("recorded calls after the primary answered = %d, want the pair", len(pair))
-	}
-
-	if !pair[0].waiting || pair[1].waiting ||
-		pair[0].sessionID != pair[1].sessionID || pair[0].requestID != pair[1].requestID {
-		t.Fatalf("recorded pair = [%+v %+v], want true then false for the same session and request", pair[0], pair[1])
-	}
+	assertWaitPair(t, rec.snapshot(), "sess-1", "req-1")
 }
 
-// primaryServe carries one Serve outcome across a goroutine boundary.
-type primaryServe struct {
-	res     any
-	werr    *zcode.WireError
-	handled bool
+// waitDeclineArm is one decline-arm table row: its asker (nil — the legacy
+// no-asker decline), its params body and the identity the pair must carry.
+type waitDeclineArm struct {
+	name        string
+	asker       acpport.UserInputAsker
+	params      json.RawMessage
+	wantSession string
+	wantRequest string
 }
 
-// TestUserInputWaitObserverSpansTheDeclineArms is the table over the
-// remaining primary arms: the asker error, the non-accept outcome, the
-// responder without an asker, and the undecodable params body — each spans
-// exactly one true and one false.
-func TestUserInputWaitObserverSpansTheDeclineArms(t *testing.T) {
-	tests := []struct {
-		name         string
-		asker        acpport.UserInputAsker
-		params       json.RawMessage
-		wantSession  string
-		wantRequest  string
-	}{
+// waitDeclineArms is the table over the remaining primary arms: the asker
+// error, the non-accept outcome, the responder without an asker, and the
+// undecodable params body.
+func waitDeclineArms() []waitDeclineArm {
+	errorAsker := func(_ context.Context, _ acpport.UserInputAsk) (acpport.UserInputOutcome, error) {
+		return acpport.UserInputOutcome{}, context.DeadlineExceeded
+	}
+
+	cancelAsker := func(_ context.Context, _ acpport.UserInputAsk) (acpport.UserInputOutcome, error) {
+		return acpport.UserInputOutcome{Action: "cancel"}, nil
+	}
+
+	return []waitDeclineArm{
 		{
-			name: "the asker error declines",
-			asker: func(_ context.Context, _ acpport.UserInputAsk) (acpport.UserInputOutcome, error) {
-				return acpport.UserInputOutcome{}, context.DeadlineExceeded
-			},
-			params:      json.RawMessage(`{"requestId":"req-err","sessionId":"sess-d","prompt":"Pick one","questions":[]}`),
-			wantSession: "sess-d",
+			name:  "the asker error declines",
+			asker: errorAsker,
+			params: json.RawMessage(`{"requestId":"req-err","sessionId":"` + waitDeclineSession +
+				`","prompt":"Pick one","questions":[]}`),
+			wantSession: waitDeclineSession,
 			wantRequest: "req-err",
 		},
 		{
-			name: "the non-accept outcome maps through",
-			asker: func(_ context.Context, _ acpport.UserInputAsk) (acpport.UserInputOutcome, error) {
-				return acpport.UserInputOutcome{Action: "cancel"}, nil
-			},
-			params:      json.RawMessage(`{"requestId":"req-dec","sessionId":"sess-d","prompt":"Pick one","questions":[]}`),
-			wantSession: "sess-d",
+			name:  "the non-accept outcome maps through",
+			asker: cancelAsker,
+			params: json.RawMessage(`{"requestId":"req-dec","sessionId":"` + waitDeclineSession +
+				`","prompt":"Pick one","questions":[]}`),
+			wantSession: waitDeclineSession,
 			wantRequest: "req-dec",
 		},
 		{
-			name:        "no asker — the legacy decline",
-			asker:       nil,
-			params:      json.RawMessage(`{"requestId":"req-nil","sessionId":"sess-d","prompt":"Pick one"}`),
-			wantSession: "sess-d",
+			name:  "no asker — the legacy decline",
+			asker: nil,
+			params: json.RawMessage(`{"requestId":"req-nil","sessionId":"` + waitDeclineSession +
+				`","prompt":"Pick one"}`),
+			wantSession: waitDeclineSession,
 			wantRequest: "req-nil",
 		},
 		{
+			// Undecodable params: no requestId survives the dig-out, so the
+			// pair carries empty identities — the span itself is unchanged.
 			name:        "undecodable params decline",
-			asker:       func(_ context.Context, _ acpport.UserInputAsk) (acpport.UserInputOutcome, error) {
-				return acpport.UserInputOutcome{}, nil
-			},
+			asker:       cancelAsker,
 			params:      json.RawMessage(`{"requestId":"req-bad","sessionId":`),
 			wantSession: "",
 			wantRequest: "",
 		},
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := newWaitRecorder()
+// runDeclineArm serves one arm and requires the span to be exactly one true
+// and one false for the row's identity.
+func runDeclineArm(t *testing.T, arm waitDeclineArm) {
+	t.Helper()
 
-			var r *interact.Responder
+	rec := newWaitRecorder()
 
-			if tt.asker == nil {
-				r = interact.NewResponder(interact.WithUserInputWaitObserver(rec.observe))
-			} else {
-				r = interact.NewResponder(
-					interact.WithUserInputAsker(tt.asker),
-					interact.WithUserInputWaitObserver(rec.observe),
-				)
-			}
+	opts := []interact.Option{interact.WithUserInputWaitObserver(rec.observe)}
+	if arm.asker != nil {
+		opts = append(opts, interact.WithUserInputAsker(arm.asker))
+	}
 
-			res, werr, handled := r.Serve(context.Background(), userInputWaitEnv("s-"+tt.name, tt.params))
+	r := interact.NewResponder(opts...)
 
-			if !handled {
-				t.Fatalf("Serve handled=false, want the decline answered")
-			}
+	res, werr, handled := r.Serve(context.Background(), userInputWaitEnv("s-"+arm.name, arm.params))
 
-			if res == nil && werr == nil {
-				t.Fatalf("Serve answered neither result nor error")
-			}
+	if !handled {
+		t.Fatal("Serve handled=false, want the decline answered")
+	}
 
-			pair := rec.snapshot()
+	if res == nil && werr == nil {
+		t.Fatal("Serve answered neither result nor error")
+	}
 
-			if len(pair) != 2 {
-				t.Fatalf("recorded calls = %d, want exactly the pair", len(pair))
-			}
+	assertWaitPair(t, rec.snapshot(), arm.wantSession, arm.wantRequest)
+}
 
-			if !pair[0].waiting || pair[1].waiting {
-				t.Fatalf("recorded pair = [%+v %+v], want true then false", pair[0], pair[1])
-			}
-
-			if pair[0].sessionID != tt.wantSession || pair[1].sessionID != tt.wantSession ||
-				pair[0].requestID != tt.wantRequest || pair[1].requestID != tt.wantRequest {
-				t.Fatalf("recorded pair identities = [%+v %+v], want session %q request %q",
-					pair[0], pair[1], tt.wantSession, tt.wantRequest)
-			}
+// TestUserInputWaitObserverSpansTheDeclineArms runs the decline-arm table:
+// each arm still spans exactly one true and one false.
+func TestUserInputWaitObserverSpansTheDeclineArms(t *testing.T) {
+	for _, arm := range waitDeclineArms() {
+		t.Run(arm.name, func(t *testing.T) {
+			runDeclineArm(t, arm)
 		})
 	}
 }

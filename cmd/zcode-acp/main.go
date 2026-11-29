@@ -1002,6 +1002,14 @@ func wireResponder(
 	responder := interact.NewResponder(
 		interact.WithPermissionForwarder(permission),
 		interact.WithUserInputAsker(userInputAsk),
+		// The human-wait observer (quick task 261128-sux): each primary
+		// requestUserInput dispatch reports its span on the session's turn
+		// machine, which holds the turn out of the no-progress watchdog and
+		// the quiet-window fallback while the person has not answered. The
+		// text-mode arm passes a nil asker and declines at once; the pair of
+		// observer calls it then produces spans that immediate decline,
+		// harmlessly.
+		interact.WithUserInputWaitObserver(front.NoteHumanWait),
 		interact.WithRuntimeHeadersKeySource(hostsvc.PatHeadersSource(hostsvc.PatHeadersSourceDeps{
 			Minter:         machinery.minter,
 			Mode:           front.AuthMode,

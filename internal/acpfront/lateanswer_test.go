@@ -404,6 +404,10 @@ func newAskFront(t *testing.T, sc *fake.Scenario, stallBase, stallTool time.Dura
 	responder := interact.NewResponder(
 		interact.WithPermissionForwarder(interact.NewPermissionBridge(front.PermissionForward()).Forward),
 		interact.WithUserInputAsker(acpport.NewUserInputAsker(h.AgentConn().CreateElicitation)),
+		// The human-wait observer, exactly as wireResponder composes it: a
+		// primary requestUserInput dispatch reports its span on the
+		// session's turn machine.
+		interact.WithUserInputWaitObserver(front.NoteHumanWait),
 	)
 	conn.OnRequest = responder.Serve
 
@@ -581,24 +585,32 @@ func TestLateAnswerToQuestionReachesBackend(t *testing.T) {
 }
 
 // The hold budgets of Task 2: the composed turn that waits on the person
-// runs the no-progress watchdog at 150 ms base and 300 ms with the ask's
-// tool active — the scripted 900 ms answer must outlive both without a
-// session/stop on the back leg.
+// runs the no-progress watchdog at 350 ms base and 700 ms with the ask's
+// tool active, while the scripted answer is held 900 ms after it reaches
+// the client. The plan's drafted 150/300 ms pair is unreachable on this
+// fake: a reverse side effect blocks its rule's reply, so the ask cannot
+// arm on the send rule (the ack would land past the whole ask window and
+// the terminal would resolve the turn before the watchdog armed), and the
+// earliest post-ack arming trigger is the first messages poll, whose tick
+// sits at the watcher's production 500 ms cadence — the arming budget must
+// exceed it. 700 ms gives the arming (poll tick, ~500 ms after the ack)
+// 200 ms of margin before the first expiry, the suite's usual discipline.
 const (
-	holdStallBudget     = 150 * time.Millisecond
-	holdStallToolBudget = 300 * time.Millisecond
+	holdStallBudget     = 350 * time.Millisecond
+	holdStallToolBudget = 700 * time.Millisecond
 
-	// holdPollResetDelayMs delays the first poll's reply so the first-sight
-	// progress lands ~400 ms after its tick and moves the watchdog deadline
-	// safely past the second tick, which is where the scripted ask arms.
+	// holdPollResetDelayMs delays the first poll's reply past the RED stall
+	// (~ack + 700 ms): the first-sight messages progress must not shield
+	// the deadline the pending ask is supposed to outlive.
 	holdPollResetDelayMs = 400
 )
 
 // askHoldScenario is Task 2's hold variant of the ask exchange. The send
 // rule answers its ack right behind the running patch and the scheduled
-// tool event; the first messages poll resets the no-progress clock; the
-// second poll arms the scripted ask and — once it resolves — the
-// turn.completed terminal. The arming MUST sit behind the send ack: a
+// tool event; the FIRST messages poll arms the scripted ask (its side
+// effects precede its reply) and — once the reverse resolves — writes the
+// turn.completed terminal, so the backend turn ends only when the person's
+// answer has been relayed. The arming MUST sit behind the send ack: a
 // reverse side effect blocks its rule's reply, so a reverse on the send
 // rule would delay the ack past the whole ask window, the terminal would
 // resolve the turn before the watchdog ever armed, and neither the stall
@@ -613,8 +625,7 @@ func askHoldScenario(t *testing.T, reverse *fake.Reverse) *fake.Scenario {
 			askSubscribeRule(),
 			askStopRule(),
 			askHoldSendRule(t),
-			askHoldPollOneRule(),
-			askHoldPollTwoRule(t, reverse),
+			askHoldPollRule(t, reverse),
 			askMessagesRule(),
 		},
 		UnknownMethod: &fake.Reply{Error: &zcode.WireError{
@@ -641,29 +652,18 @@ func askHoldSendRule(t *testing.T) fake.RequestRule {
 	}
 }
 
-// askHoldPollOneRule is the first poll: its delayed stable reply lands
-// ~400 ms after its tick, and that first-sight non-empty messages page
-// resets the no-progress clock to about the moment it lands — the deadline
-// the pending ask must outlive.
-func askHoldPollOneRule() fake.RequestRule {
+// askHoldPollRule is the first poll: its side effects arm the scripted ask
+// and, once the reverse resolves, write the turn.completed terminal; its
+// delayed stable reply lands past the RED stall so the first-sight
+// messages progress cannot move the deadline the ask must outlive.
+func askHoldPollRule(t *testing.T, reverse *fake.Reverse) fake.RequestRule {
+	t.Helper()
+
 	return fake.RequestRule{
 		Method:  zcode.MethodSessionMessages,
 		Times:   1,
 		DelayMs: holdPollResetDelayMs,
 		Reply:   askMessagesReply(),
-	}
-}
-
-// askHoldPollTwoRule is the second poll: its side effects arm the scripted
-// ask and, once the reverse resolves, write the turn.completed terminal —
-// the backend turn ends only when the person's answer has been relayed.
-func askHoldPollTwoRule(t *testing.T, reverse *fake.Reverse) fake.RequestRule {
-	t.Helper()
-
-	return fake.RequestRule{
-		Method: zcode.MethodSessionMessages,
-		Times:  1,
-		Reply:  askMessagesReply(),
 		SideEffects: []fake.SideEffect{
 			{Reverse: reverse},
 			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: askTurnCompleted(t)}},
@@ -672,13 +672,18 @@ func askHoldPollTwoRule(t *testing.T, reverse *fake.Reverse) fake.RequestRule {
 }
 
 // TestTurnWaitsForHumanAnswerBeyondStallBudget is Task 2's composed lock:
-// a question answered three times past a stall budget that would stop a
-// silent turn still completes its turn with end_turn, with no session/stop
-// on the back leg — a foreground turn waiting on a person is stopped by
-// neither the watchdog nor anything else while the ask is pending.
+// a question answered 900 ms after it reaches the client — past a stall
+// budget (700 ms with the ask's tool active) that would stop a silent turn
+// — still completes its turn with end_turn, with no session/stop on the
+// back leg; a foreground turn waiting on a person is stopped by neither
+// the watchdog nor anything else while the ask is pending.
 func TestTurnWaitsForHumanAnswerBeyondStallBudget(t *testing.T) {
 	h := newAskFront(t, askHoldScenario(t, askWireReverse(t)),
 		holdStallBudget, holdStallToolBudget)
+
+	// A note naming a session the front holds no machine for is dropped
+	// without effect — the registry is the only path a note may take.
+	h.front.NoteHumanWait("sess_nobody", askWireRequestID, true)
 
 	ctx, cancel := h.ExchangeCtx()
 	defer cancel()

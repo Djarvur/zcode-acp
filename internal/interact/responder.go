@@ -299,6 +299,19 @@ func (r *Responder) Serve(ctx context.Context, env zcode.Envelope) (any, *zcode.
 		defer r.dedupe.release(req.Method, req.ReqID)
 	}
 
+	// The human-wait observation (quick task 261128-sux): a PRIMARY
+	// requestUserInput dispatch reports its span on the wired observer —
+	// waiting true before the asker runs, waiting false when the dispatch
+	// returns (answered, declined or failed) — so the session's turn
+	// machine holds the turn while the person has not answered. A joined
+	// re-announce returned inside the dedupe block above and never reaches
+	// this point; the defer lives in this primary-only branch for the same
+	// reason.
+	if req.Method == MethodRequestUserInput && r.onUserInputWait != nil {
+		r.onUserInputWait(req.SessionID, req.ReqID, true)
+		defer r.onUserInputWait(req.SessionID, req.ReqID, false)
+	}
+
 	result, werr := r.dispatch(ctx, pol, req)
 
 	return result, werr, true
