@@ -69,6 +69,17 @@ const (
 	askWireKeyToolName  = "toolName"
 	askWireKeySessionID = "sessionId"
 	askWireScopeSession = "session"
+
+	// The wire-key and value literals the ask params and the reply-shape
+	// maps carry across the ask and plan-approval scenarios.
+	askWireKeyToolCallID = "toolCallId"
+	askWireKeyValue      = "value"
+	askWireKeyOptions    = "options"
+	askWireKeyLabel      = "label"
+	askWireKeyAction     = "action"
+	askWireKeyContent    = "content"
+	askWireKeyAnswers    = "answers"
+	askWireAccept        = "accept"
 )
 
 // askFront is the composed loop plus the captured Front — the tests need the
@@ -225,9 +236,9 @@ func askToolEvent(t *testing.T, toolName string) json.RawMessage {
 		"seq":            1,
 		askWireKeyTurnID: askWireTurnID,
 		"payload": map[string]any{
-			"kind":             "scheduled",
-			"toolCallId":       askWireToolCallID,
-			askWireKeyToolName: toolName,
+			"kind":               "scheduled",
+			askWireKeyToolCallID: askWireToolCallID,
+			askWireKeyToolName:   toolName,
 		},
 	})
 	if err != nil {
@@ -263,18 +274,18 @@ func askWireReverse(t *testing.T) *fake.Reverse {
 	t.Helper()
 
 	params, err := json.Marshal(map[string]any{
-		"requestId":         askWireRequestID,
-		askWireKeySessionID: askWireSessionID,
-		askWireKeyTurnID:    askWireTurnID,
-		"toolCallId":        askWireToolCallID,
-		askWireKeyToolName:  askWireToolName,
-		"prompt":            askWirePrompt,
+		"requestId":          askWireRequestID,
+		askWireKeySessionID:  askWireSessionID,
+		askWireKeyTurnID:     askWireTurnID,
+		askWireKeyToolCallID: askWireToolCallID,
+		askWireKeyToolName:   askWireToolName,
+		"prompt":             askWirePrompt,
 		"questions": []map[string]any{{
 			"question": askWireQuestion,
 			"header":   "Release",
-			"options": []map[string]string{
-				{"value": askWirePicked, "label": askWirePicked},
-				{"value": askWireHeld, "label": askWireHeld},
+			askWireKeyOptions: []map[string]string{
+				{askWireKeyValue: askWirePicked, askWireKeyLabel: askWirePicked},
+				{askWireKeyValue: askWireHeld, askWireKeyLabel: askWireHeld},
 			},
 		}},
 		"schema": map[string]any{askWireKeyToolName: askWireToolName},
@@ -431,18 +442,20 @@ type lateAnswerRun struct {
 	serveErr  error
 }
 
-// lateAnswerPrompt scripts the elicitation reply with the given hold,
-// initializes, opens a session, and runs the prompt on a goroutine whose SDK
-// result it waits for under the exchange context. After the result arrives
-// it waits the full hold again before the transcript is read: at HEAD the
-// prompt returns early while the scripted answer is still pending, so the
-// wait guarantees the late answer is always sent — and at HEAD the
+// lateAnswerPrompt scripts the elicitation reply (the given response and
+// hold), initializes, opens a session, and runs the prompt on a goroutine
+// whose SDK result it waits for under the exchange context. After the result
+// arrives it waits the full hold again before the transcript is read: at
+// HEAD the prompt returns early while the scripted answer is still pending,
+// so the wait guarantees the late answer is always sent — and at HEAD the
 // transcript shows it arriving after the auto-continued note.
-func lateAnswerPrompt(ctx context.Context, t *testing.T, h *askFront, delay time.Duration) lateAnswerRun {
+func lateAnswerPrompt(
+	ctx context.Context, t *testing.T, h *askFront, response acp.CreateElicitationResponse, delay time.Duration,
+) lateAnswerRun {
 	t.Helper()
 
 	h.rec.SetElicitationScript(ElicitationScript{
-		Response: orcaPickResponse(map[string]string{"q1": askWirePicked}),
+		Response: response,
 		Delay:    delay,
 	})
 
@@ -518,7 +531,7 @@ func TestRuntimePreferencesAnswerDisablesAskAutoContinue(t *testing.T) {
 	ctx, cancel := h.ExchangeCtx()
 	defer cancel()
 
-	run := lateAnswerPrompt(ctx, t, h, 0)
+	run := lateAnswerPrompt(ctx, t, h, orcaPickResponse(map[string]string{"q1": askWirePicked}), 0)
 
 	if run.serveErr != nil {
 		t.Fatalf("the backend exchange is not clean: %v", run.serveErr)
@@ -546,7 +559,7 @@ func TestLateAnswerToQuestionReachesBackend(t *testing.T) {
 	ctx, cancel := h.ExchangeCtx()
 	defer cancel()
 
-	run := lateAnswerPrompt(ctx, t, h, askLateAnswerHold)
+	run := lateAnswerPrompt(ctx, t, h, orcaPickResponse(map[string]string{"q1": askWirePicked}), askLateAnswerHold)
 
 	if got := transcriptNoteCount(run.tr, fake.NoteAskAutoContinued); got != 0 {
 		t.Fatalf("the backend auto-continued the question before the answer arrived: %d note lines", got)
@@ -571,9 +584,9 @@ func TestLateAnswerToQuestionReachesBackend(t *testing.T) {
 	reply := hostReplyTo(t, run.tr, askReverseID)
 
 	want := map[string]any{
-		"action": "accept",
-		"content": map[string]any{
-			"answers": map[string]any{askWireQuestion: askWirePicked},
+		askWireKeyAction: askWireAccept,
+		askWireKeyContent: map[string]any{
+			askWireKeyAnswers: map[string]any{askWireQuestion: askWirePicked},
 		},
 	}
 
@@ -688,7 +701,7 @@ func TestTurnWaitsForHumanAnswerBeyondStallBudget(t *testing.T) {
 	ctx, cancel := h.ExchangeCtx()
 	defer cancel()
 
-	run := lateAnswerPrompt(ctx, t, h, askLateAnswerHold)
+	run := lateAnswerPrompt(ctx, t, h, orcaPickResponse(map[string]string{"q1": askWirePicked}), askLateAnswerHold)
 
 	if run.promptErr != nil || run.resp.StopReason != acp.StopReasonEndTurn {
 		t.Fatalf("the turn was stopped while the person had not answered: err=%v stopReason=%q",
@@ -706,9 +719,9 @@ func TestTurnWaitsForHumanAnswerBeyondStallBudget(t *testing.T) {
 	reply := hostReplyTo(t, run.tr, askReverseID)
 
 	want := map[string]any{
-		"action": "accept",
-		"content": map[string]any{
-			"answers": map[string]any{askWireQuestion: askWirePicked},
+		askWireKeyAction: askWireAccept,
+		askWireKeyContent: map[string]any{
+			askWireKeyAnswers: map[string]any{askWireQuestion: askWirePicked},
 		},
 	}
 
