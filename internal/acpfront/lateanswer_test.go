@@ -154,16 +154,21 @@ func askStopRule() fake.RequestRule {
 	}
 }
 
+// askSendAck is the accepted send ack reply shared by the send rules.
+func askSendAck() *fake.Reply {
+	return &fake.Reply{Result: json.RawMessage(
+		`{"accepted":true,"` + askWireKeySessionID + `":"` + askWireSessionID + `","stateRevision":1}`)}
+}
+
 // askSendRule is the send rule: the accepted ack plus the ordered side
 // effects — the running state patch, the scheduled tool event, the given
-// reverse, and turn.completed for the fixed turn.
+// reverse, and turn.completed ends the scripted backend turn.
 func askSendRule(t *testing.T, toolName string, reverse *fake.Reverse) fake.RequestRule {
 	t.Helper()
 
 	return fake.RequestRule{
 		Method: zcode.MethodSessionSend,
-		Reply: &fake.Reply{Result: json.RawMessage(
-			`{"accepted":true,"` + askWireKeySessionID + `":"` + askWireSessionID + `","stateRevision":1}`)},
+		Reply:  askSendAck(),
 		SideEffects: []fake.SideEffect{
 			{Emit: &fake.Emit{Method: zcode.MethodStateUpdated, Params: askStatePatch(t)}},
 			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: askToolEvent(t, toolName)}},
@@ -173,16 +178,21 @@ func askSendRule(t *testing.T, toolName string, reverse *fake.Reverse) fake.Requ
 	}
 }
 
-// askMessagesRule is one session/messages poll rule answering one assistant
-// text ok (the poll surface's stable reply).
+// askMessagesReply is the poll surface's stable reply: one assistant text ok.
+func askMessagesReply() *fake.Reply {
+	return &fake.Reply{Result: json.RawMessage(`{"messages":[{"info":{"role":"assistant",` +
+		`"messageId":"msg_ask1","` + askWireKeySessionID + `":"` + askWireSessionID + `"},` +
+		`"parts":[{"messageId":"msg_ask1","partId":"part_ask1","` + askWireKeySessionID +
+		`":"` + askWireSessionID + `","type":"text","content":{"type":"text","text":"ok"}}]}],` +
+		`"` + askWireKeySessionID + `":"` + askWireSessionID + `"}`)}
+}
+
+// askMessagesRule is one session/messages poll rule answering the stable
+// reply.
 func askMessagesRule() fake.RequestRule {
 	return fake.RequestRule{
 		Method: zcode.MethodSessionMessages,
-		Reply: &fake.Reply{Result: json.RawMessage(`{"messages":[{"info":{"role":"assistant",` +
-			`"messageId":"msg_ask1","` + askWireKeySessionID + `":"` + askWireSessionID + `"},` +
-			`"parts":[{"messageId":"msg_ask1","partId":"part_ask1","` + askWireKeySessionID +
-			`":"` + askWireSessionID + `","type":"text","content":{"type":"text","text":"ok"}}]}],` +
-			`"` + askWireKeySessionID + `":"` + askWireSessionID + `"}`)},
+		Reply:  askMessagesReply(),
 	}
 }
 
@@ -568,4 +578,136 @@ func TestLateAnswerToQuestionReachesBackend(t *testing.T) {
 	}
 
 	assertAskElicitationShape(t, run.asks)
+}
+
+// The hold budgets of Task 2: the composed turn that waits on the person
+// runs the no-progress watchdog at 150 ms base and 300 ms with the ask's
+// tool active — the scripted 900 ms answer must outlive both without a
+// session/stop on the back leg.
+const (
+	holdStallBudget     = 150 * time.Millisecond
+	holdStallToolBudget = 300 * time.Millisecond
+
+	// holdPollResetDelayMs delays the first poll's reply so the first-sight
+	// progress lands ~400 ms after its tick and moves the watchdog deadline
+	// safely past the second tick, which is where the scripted ask arms.
+	holdPollResetDelayMs = 400
+)
+
+// askHoldScenario is Task 2's hold variant of the ask exchange. The send
+// rule answers its ack right behind the running patch and the scheduled
+// tool event; the first messages poll resets the no-progress clock; the
+// second poll arms the scripted ask and — once it resolves — the
+// turn.completed terminal. The arming MUST sit behind the send ack: a
+// reverse side effect blocks its rule's reply, so a reverse on the send
+// rule would delay the ack past the whole ask window, the terminal would
+// resolve the turn before the watchdog ever armed, and neither the stall
+// (RED) nor the hold (GREEN) could be observed.
+func askHoldScenario(t *testing.T, reverse *fake.Reverse) *fake.Scenario {
+	t.Helper()
+
+	return &fake.Scenario{
+		Name: "ask-hold",
+		OnRequest: []fake.RequestRule{
+			askCreateRule(false),
+			askSubscribeRule(),
+			askStopRule(),
+			askHoldSendRule(t),
+			askHoldPollOneRule(),
+			askHoldPollTwoRule(t, reverse),
+			askMessagesRule(),
+		},
+		UnknownMethod: &fake.Reply{Error: &zcode.WireError{
+			Code:    zcode.CodeMethodNotFound,
+			Message: fakeMethodNotFound,
+		}},
+		EOFDrainMs: 50,
+	}
+}
+
+// askHoldSendRule is the hold exchange's send rule: the accepted ack right
+// behind the running patch and the scheduled tool event — the machine is
+// running with the ask's tool active well before the ask arms.
+func askHoldSendRule(t *testing.T) fake.RequestRule {
+	t.Helper()
+
+	return fake.RequestRule{
+		Method: zcode.MethodSessionSend,
+		Reply:  askSendAck(),
+		SideEffects: []fake.SideEffect{
+			{Emit: &fake.Emit{Method: zcode.MethodStateUpdated, Params: askStatePatch(t)}},
+			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: askToolEvent(t, askWireToolName)}},
+		},
+	}
+}
+
+// askHoldPollOneRule is the first poll: its delayed stable reply lands
+// ~400 ms after its tick, and that first-sight non-empty messages page
+// resets the no-progress clock to about the moment it lands — the deadline
+// the pending ask must outlive.
+func askHoldPollOneRule() fake.RequestRule {
+	return fake.RequestRule{
+		Method:  zcode.MethodSessionMessages,
+		Times:   1,
+		DelayMs: holdPollResetDelayMs,
+		Reply:   askMessagesReply(),
+	}
+}
+
+// askHoldPollTwoRule is the second poll: its side effects arm the scripted
+// ask and, once the reverse resolves, write the turn.completed terminal —
+// the backend turn ends only when the person's answer has been relayed.
+func askHoldPollTwoRule(t *testing.T, reverse *fake.Reverse) fake.RequestRule {
+	t.Helper()
+
+	return fake.RequestRule{
+		Method: zcode.MethodSessionMessages,
+		Times:  1,
+		Reply:  askMessagesReply(),
+		SideEffects: []fake.SideEffect{
+			{Reverse: reverse},
+			{Emit: &fake.Emit{Method: zcode.MethodSessionEvent, Params: askTurnCompleted(t)}},
+		},
+	}
+}
+
+// TestTurnWaitsForHumanAnswerBeyondStallBudget is Task 2's composed lock:
+// a question answered three times past a stall budget that would stop a
+// silent turn still completes its turn with end_turn, with no session/stop
+// on the back leg — a foreground turn waiting on a person is stopped by
+// neither the watchdog nor anything else while the ask is pending.
+func TestTurnWaitsForHumanAnswerBeyondStallBudget(t *testing.T) {
+	h := newAskFront(t, askHoldScenario(t, askWireReverse(t)),
+		holdStallBudget, holdStallToolBudget)
+
+	ctx, cancel := h.ExchangeCtx()
+	defer cancel()
+
+	run := lateAnswerPrompt(ctx, t, h, askLateAnswerHold)
+
+	if run.promptErr != nil || run.resp.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("the turn was stopped while the person had not answered: err=%v stopReason=%q",
+			run.promptErr, run.resp.StopReason)
+	}
+
+	if got := transcriptFrameCount(run.tr, fake.DirIn, `"method":"session/stop"`); got != 0 {
+		t.Fatalf("the watchdog stopped the turn while the person had not answered: %d session/stop frame(s)", got)
+	}
+
+	if run.serveErr != nil {
+		t.Fatalf("the backend exchange is not clean: %v", run.serveErr)
+	}
+
+	reply := hostReplyTo(t, run.tr, askReverseID)
+
+	want := map[string]any{
+		"action": "accept",
+		"content": map[string]any{
+			"answers": map[string]any{askWireQuestion: askWirePicked},
+		},
+	}
+
+	if !reflect.DeepEqual(reply, want) {
+		t.Fatalf("ask reply on the back leg = %v, want %v", reply, want)
+	}
 }

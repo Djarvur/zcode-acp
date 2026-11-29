@@ -889,6 +889,16 @@ func (m *Machine) resetTurnSignalsLocked() {
 	m.lastMessagesRaw = nil
 }
 
+// NoteHumanWait records one human-ask wait transition for this session's
+// active turn: waiting true marks the ask (its requestId) as pending — a
+// turn blocked on a person is neither a silent provider for the no-progress
+// watchdog nor a finished turn for the quiet-window fallback — and waiting
+// false ends that ask's hold, handing the turn a fresh progress budget.
+// Notes recorded while no turn runs are kept for the next turn; the set is
+// cleared when a turn ends, so a stale form can never hold a later turn.
+func (m *Machine) NoteHumanWait(_ string, _ bool) {
+}
+
 // finishTurn marks the turn lifecycle done — the machine's resting state
 // between turns; the next Run starts a fresh turn (Phase 4 calls Run per
 // session/prompt).

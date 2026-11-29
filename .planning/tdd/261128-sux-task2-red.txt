@@ -1,0 +1,38 @@
+=== RUN   TestStallWatchdogHoldsWhileHumanAskPending
+2026/11/29 10:56:01 WARN turn: stalled turn stopped session=sess_fix1 tool_active=false budget=120ms err="turn stalled: no model progress (provider may be rate-limiting): budget 120ms"
+    humanwait_test.go:124: the turn stalled at 2026-11-29 10:56:01.6633356 +0300 MSK m=+0.123609676, the ask released at 2026-11-29 10:56:01.901374257 +0300 MSK m=+0.361648385 — want at least one budget after the release
+2026/11/29 10:56:01 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- FAIL: TestStallWatchdogHoldsWhileHumanAskPending (0.36s)
+=== RUN   TestQuietWindowHoldsWhileHumanAskPending
+    humanwait_test.go:161: the quiet window finished the turn at 2026-11-29 10:56:01.989885455 +0300 MSK m=+0.450159567, before the ask released at 2026-11-29 10:56:02.204148491 +0300 MSK m=+0.664422622
+2026/11/29 10:56:02 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- FAIL: TestQuietWindowHoldsWhileHumanAskPending (0.30s)
+=== RUN   TestHumanWaitIsKeyedByAsk
+2026/11/29 10:56:02 WARN turn: stalled turn stopped session=sess_fix1 tool_active=false budget=120ms err="turn stalled: no model progress (provider may be rate-limiting): budget 120ms"
+    humanwait_test.go:197: ending one ask released the hold while another was still pending: stalled at 2026-11-29 10:56:02.331601577 +0300 MSK m=+0.791875694, the later ask released at 2026-11-29 10:56:02.566045683 +0300 MSK m=+1.026319811 — want at least one budget after the later release
+2026/11/29 10:56:02 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- FAIL: TestHumanWaitIsKeyedByAsk (0.36s)
+=== RUN   TestHumanWaitIsClearedWhenATurnEnds
+2026/11/29 10:56:02 WARN turn: stalled turn stopped session=sess_fix1 tool_active=false budget=120ms err="turn stalled: no model progress (provider may be rate-limiting): budget 120ms"
+    humanwait_test.go:222: the held turn ended by <nil>, want the context deadline
+2026/11/29 10:56:02 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- FAIL: TestHumanWaitIsClearedWhenATurnEnds (0.13s)
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/turn	1.170s
+=== RUN   TestUserInputWaitObserverSpansThePrimaryAsk
+    userinputwait_test.go:125: the observer reported no wait onset (0 recorded calls)
+--- FAIL: TestUserInputWaitObserverSpansThePrimaryAsk (2.00s)
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/interact	2.014s
+=== RUN   TestTurnWaitsForHumanAnswerBeyondStallBudget
+2026/11/29 10:56:01 INFO acpfront: session opened session=sess_ask1
+2026/11/29 10:56:02 WARN turn: stalled turn stopped session=sess_ask1 tool_active=true budget=300ms err="turn stalled: no tool progress (provider may be rate-limiting; a tool was active): budget 300ms"
+2026/11/29 10:56:02 WARN zcode: read loop ended err="io: read/write on closed pipe"
+    lateanswer_test.go:689: the turn was stopped while the person had not answered: err={"code":-32603,"message":"session/prompt: turn stalled: no tool progress (provider may be rate-limiting; a tool was active): budget 300ms"} stopReason=""
+--- FAIL: TestTurnWaitsForHumanAnswerBeyondStallBudget (1.28s)
+2026/11/29 10:56:02 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/29 10:56:02 INFO connection closed cause="io: read/write on closed pipe"
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpfront	1.301s
+FAIL
+EXIT=1
