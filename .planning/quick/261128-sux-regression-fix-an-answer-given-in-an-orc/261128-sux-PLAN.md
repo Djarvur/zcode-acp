@@ -8,6 +8,7 @@ files_modified:
   - internal/zcode/fake/scenario.go
   - internal/zcode/fake/fake.go
   - internal/zcode/fake/askautocontinue_test.go
+  - internal/zcode/fake/binary_test.go
   - internal/zcode/fake/testdata/scenarios/
   - internal/zcode/fake/testdata/golden/
   - internal/acpfront/harness_test.go
@@ -222,7 +223,7 @@ None of 261128-cwv, 261128-cwx and 261128-cwy touches a file this plan changes, 
 - The two production answer sites are `answerRuntimePreferences` in internal/interact/responder.go and the conn method of the same name in internal/zcode/conn.go. They must change together: scenario files such as permission-allow.json are replayed by the fake tier with the conn's router as host and by the composed tier with the Responder as host, so one fixture cannot expect two answers.
 - The two-field answer is asserted at 36 places in 35 fixture files, all as the expect_answer of a session/requestRuntimePreferences reverse: 27 single-line spellings in 26 scenario files, 8 pretty-printed spellings in 8 more scenario files, and the steer fixture. The replacement is structural, not a single literal.
 - The same answer is recorded in 35 lines of 34 golden transcripts, each a complete reply object ending its line.
-- Go-side locks: the `migratedRuntimePrefsJSON` constant in internal/interact/responder_test.go, the expected map behind `assertRuntimePreferencesReply` in internal/zcode/conn_test.go, and the inline expect_answer in internal/acpfront/codingplan_cycle_test.go. The `runtimePrefsAnswer` constant in internal/zcode/fake/binary_test.go is a scripted host's canned reply and does not change. The captures under experiments/ record an experiment host's answer and are never rewritten.
+- Go-side locks: the `migratedRuntimePrefsJSON` constant in internal/interact/responder_test.go, the expected map behind `assertRuntimePreferencesReply` in internal/zcode/conn_test.go, and the inline expect_answer in internal/acpfront/codingplan_cycle_test.go. The `runtimePrefsAnswer` constant in internal/zcode/fake/binary_test.go is the scripted host's canned reply AND the happy-turn scenario's expect_answer, so it joins the three fields together with every other counterparty expectation (coordinator-approved Rule 3 amendment: the plan originally said it does not change; the plan checker's own fixture updates left this one counterparty behind, and the binary tier cannot stay two-field once the bridge replies three fields). The captures under experiments/ record an experiment host's answer and are never rewritten.
 - The fake's golden corpus enumerates every JSON file in internal/zcode/fake/testdata/scenarios and fails on one without a replay driver and a golden. The new scenarios are therefore built in Go inside the test files, as internal/acpfront/stall_test.go does.
 - The composed harness discards the agent-side SDK connection that `acpport.NewUserInputAsker` needs; the harness change in Task 1 keeps it.
 - Suites at HEAD, without the race detector: internal/zcode/fake 20.8 s, internal/interact 1.4 s, internal/turn 6.6 s.
