@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 milestone: v0.24.0
 milestone_name: macOS Support (In Progress)
-current_phase: 16
-current_phase_name: Live Orca Acceptance
+current_phase: 12
+current_phase_name: macOS Bundle Discovery & Overrides
 status: blocked
 stopped_at: Phase 16 blocked — live z.ai tool-call and permission acceptance pending quota
-last_updated: "2026-12-03T20:31:14.111Z"
+last_updated: "2026-12-03T21:32:04.682Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 16 blocked — intended-account live z.ai tool-call and permission proof pending
-state_head: d910cc5023e2507a8ac60da4bda7232f5576cb76
+state_head: f0b56c67fd5ba4215b39e5ea33b3756da322bcd9
 progress:
   total_phases: 6
   completed_phases: 5
-  total_plans: 9
+  total_plans: 10
   completed_plans: 9
   percent: 83
 ---
@@ -42,7 +42,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 
 ## Current Position
 
-Phase: 16 — Live Orca Acceptance
+Phase: 12 (macOS Bundle Discovery & Overrides) — READY TO EXECUTE
 Plan: 16-UAT blocked
 Status: Blocked — intended-account live z.ai tool-call and permission proof is still required
 Last activity: 2026-11-27 — Completed quick task 261127-v5d: Fix ACP plan approval elicitation (value const + approve normalization)
