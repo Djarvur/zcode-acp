@@ -3,16 +3,30 @@ phase: 11
 review: 11-REVIEW.md
 titles: json
 findings:
-open: 0
-total: 0
-unparsed: 3
-recorded: 2026-12-03T18:58:57.183Z
+  - id: CR-01
+    severity: critical
+    disposition: open
+    title: "Version-stamp verification is vacuous — unstamped binaries pass the release gate"
+  - id: WR-01
+    severity: warning
+    disposition: open
+    title: "PR gate claims five CGO-free cross-builds but runs four — linux/amd64 is untested"
+  - id: IN-01
+    severity: info
+    disposition: open
+    title: "Dead symlink branch in resolveDist"
+open: 3
+total: 3
+recorded: 2026-12-03T18:59:15.194Z
 ---
 
 # Phase 11: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
+| CR-01 | critical | open | - |
+| WR-01 | warning | open | - |
+| IN-01 | info | open | - |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
