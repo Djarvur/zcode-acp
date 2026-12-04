@@ -1464,3 +1464,50 @@ func overrideProbes(t *testing.T, path string) []supervisor.Probe {
 
 	return probes
 }
+
+// TestRejectedMacOverrideIsTerminal pins the gap-1 contract on the Linux gate:
+// a configured but invalid macOS .app override is terminal — discovery reports
+// the rejection reason in the override row and fails with ErrNoInstall instead
+// of substituting a different discoverable install (the README "the override
+// wins" rule). The valid unpacked tree would win under the old fall-through.
+func TestRejectedMacOverrideIsTerminal(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Applications", "zcode-3.18.2", "squashfs-root")
+	writeBundleTree(t, root)
+
+	brokenApp := filepath.Join(t.TempDir(), "Broken.app")
+	if err := os.MkdirAll(filepath.Join(brokenApp, "Contents"), 0o750); err != nil {
+		t.Fatalf("mkdir broken app: %v", err)
+	}
+
+	p := supervisor.Probers{
+		Home:    t.TempDir(),
+		OptDir:  filepath.Join(t.TempDir(), "ZCode"),
+		AppDirs: func() []string { return []string{root} },
+	}
+	for _, seam := range noHitSeams() {
+		seam(&p)
+	}
+	p.Override = func() (supervisor.Install, bool) {
+		return supervisor.OverrideInstall(brokenApp)
+	}
+
+	install, probes, err := p.Discover(context.Background())
+	if !errors.Is(err, supervisor.ErrNoInstall) {
+		t.Fatalf("discover with a rejected override err = %v, want ErrNoInstall", err)
+	}
+	if install != (supervisor.Install{}) {
+		t.Fatalf("a rejected override must never be replaced by a discovered install: %+v", install)
+	}
+
+	row, ok := probeRow(probes, "override")
+	if !ok {
+		t.Fatal("the override row must exist")
+	}
+	if !strings.Contains(row.Result, "rejected override:") ||
+		!strings.Contains(row.Result, "Info.plist") {
+		t.Fatalf("override row = %q, want a rejected override naming Info.plist", row.Result)
+	}
+	if len(probes) != 1 {
+		t.Fatalf("a rejected override is terminal; %d unexpected rows followed: %+v", len(probes)-1, probes)
+	}
+}
