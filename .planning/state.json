@@ -11,7 +11,7 @@
     {
       "number": "12",
       "name": "macOS Bundle Discovery & Overrides",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "13",
@@ -35,9 +35,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 2 of 6 · 83% · ready to verify"
+    "command": "/gsd-verify-work",
+    "label": "Re-verify work",
+    "reason": "Recent verification failed — re-verify or debug"
   },
-  "updated_at": "2026-12-04T21:46:41.661Z"
+  "updated_at": "2026-12-04T22:04:25.123Z"
 }
