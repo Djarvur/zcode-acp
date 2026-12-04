@@ -1,299 +1,224 @@
 ---
 phase: 12-macos-bundle-discovery-overrides
-reviewed: 2026-12-03T19:16:06Z
+reviewed: 2026-12-04T22:02:46Z
 depth: standard
-files_reviewed: 6
+files_reviewed: 13
 files_reviewed_list:
   - internal/supervisor/bundle.go
+  - internal/supervisor/bundle_test.go
+  - internal/supervisor/bundle_unix_test.go
   - internal/supervisor/bundle_internal_test.go
   - internal/supervisor/discover.go
-  - internal/supervisor/discover_mac_test.go
-  - internal/supervisor/discover_test.go
   - internal/supervisor/discovery_darwin.go
+  - internal/supervisor/discovery_mac_model.go
+  - internal/supervisor/discover_test.go
+  - internal/supervisor/discover_mac_test.go
+  - internal/supervisor/discovery_windows_test.go
+  - internal/supervisor/e2e_test.go
+  - cmd/zcode-acp/main.go
+  - test/realdesktop/apicycle_test.go
 findings:
   critical: 0
-  warning: 5
+  warning: 2
   info: 3
-  total: 8
+  total: 5
   necessity: 0
 status: issues_found
 ---
 
-# Phase 12: Code Review Report
+# Phase 12: Code Review Report (12-02 gap-closure re-review)
 
-**Reviewed:** 2026-12-03T19:16:06Z
+**Reviewed:** 2026-12-04T22:02:46Z
 **Depth:** standard
-**Files Reviewed:** 6
+**Files Reviewed:** 13
 **Status:** issues_found
 
 ## Summary
 
-Scope note: `gsd_run check evaluation-scope --phase 12` returned `status: degraded`
-(`source: phase-range`, `reason: no-task-commit-rows`) because phase 12 landed in
-the squash commit `6259266` together with phases 11-16. The resolver still names
-the phase-12 supervisor surface; I reviewed the six files above (the plan's
-`bundle.go`/`discover.go`/`discover_test.go` plus the actual Darwin split files
-`bundle_internal_test.go`/`discover_mac_test.go`/`discovery_darwin.go`). The
-plan-declared `bundle_test.go` does not exist under that name.
+Incremental adversarial re-review of the 12-02 gap-closure commits `e3a90ee`, `76a3688`,
+`d0f8a20`, `392b69c`, `fd2318f` against the 13 files the workflow named. I re-read every changed
+production and test file, re-ran the gates, and reproduced the two remaining defects below without
+modifying the source tree (in-package replay tests applied with `go test -overlay`).
 
-The phase implementation is functionally sound in its main paths. I verified on
-this host: the Linux supervisor suite passes; `GOOS=darwin` (arm64) `go vet`,
-`go test -c`, and `go build ./...` pass; the pinned golangci-lint 2.15.0 reports
-0 issues on Linux and with `GOOS=darwin`; the XML plist parser accepts a
-realistic Electron `Info.plist` (short/build version, booleans, arrays, nested
-dicts, CRLF, comments) and rejects non-plists and truncated documents; a valid
-fake bundle resolves to the expected `Install` and override forms; and a `.app`
-selection is mount-free. I also reproduced the FIFO hang described in WR-03.
+The two original blocking gaps are confirmed closed:
 
-The material defects are diagnostics/robustness problems, not spawn-path
-breakage: an invalid explicit `.app` override is silently discarded, some
-inside-bundle override spellings fall through to the unvalidated explicit
-branch, `Info.plist` is read without a regular-file guard, and the plan-required
-test coverage (newest-bundle selection, Darwin probe order, production app-dir
-wiring) is missing while every phase-12 test is Darwin-tagged. No BLOCKER was
-found: a valid bundle always produces the documented `Install`, never a mount,
-and the path-traversal executable check is correct.
+1. **Terminal override.** `Probers.Override` is now `func() (Install, string, bool)`; a
+   configured-but-invalid `.app` override produces `rejected override: <reason>` and `Discover`
+   returns `ErrNoInstall` after the override row only — no other install is substituted
+   (`discover.go:101-109`, `:191-199`, `:365-387`, `:434-473`; production wiring
+   `cmd/zcode-acp/main.go:1382-1387`; tests `discover_test.go:1474-1515`,
+   `discover_mac_test.go:267-299`, `bundle_unix_test.go:155-184`).
+2. **Linux-gate coverage.** `bundle_test.go` is untagged and `bundle_unix_test.go` is
+   `//go:build !windows`; both execute in the Linux required gate (`go test ./internal/supervisor`),
+   and the Windows/Darwin test binaries compile (`GOOS=windows go test -c`, `GOOS=darwin GOARCH=arm64
+   go test -c`).
+
+Gates re-run on this host: `go build ./...`; `go test -count=1 ./...` (all packages pass, including
+`TestRejectedMacOverrideIsTerminal`, `TestReadBundleInfoRejectsFIFO`, `TestMacAppNewestSelection`,
+`TestMacStageRowOrder`); `GOOS=darwin GOARCH=arm64 go vet ./internal/supervisor`; `GOOS=windows
+GOARCH=amd64 go vet ./internal/supervisor`; `golangci-lint run ./internal/supervisor/...
+./cmd/zcode-acp/...` (0 issues); `gofmt -l` clean; `go run ./cmd/check-docs`. The native
+`go vet -tags realdesktop ./test/realdesktop` gate passes.
+
+Remaining defects: the normalized inside-bundle `WR-02` fix does not cover symlinked paths into a
+bundle (an unvalidated explicit install is still returned, `ok=true`), and the FIFO hardening was
+applied to `Info.plist` only — a FIFO `zcode-builtin.json` still hangs `Discover` indefinitely in
+`describeRevision` (`WR-06`). No BLOCKER was found: a valid bundle resolves to the documented
+`Install`, a rejected override is terminal end-to-end, and the plist read is regular-file-guarded and
+size-capped. The volatile-mount override fall-through is deliberately retained per
+`12-02-PLAN.md:215` ("keep the volatile-mount rejection row unchanged") and is not reported as a
+defect.
+
+Necessity review (`$HOME/.zcode/gsd-core/references/necessity-review.md`) produced zero findings —
+the new guard functions sit on an untrusted-filesystem trust boundary and are reachable; no
+impossible-state guards, phantom requirements, or single-instantiation abstractions were found.
+
+## Prior Finding Disposition
+
+| Prior finding | Status | Evidence |
+|---------------|--------|----------|
+| WR-01 | **fixed** | Reason-carrying seam and terminal `Discover` landed: `discover.go:101-109`, `:191-199`, `:365-387`, `:434-473`; production uses `OverrideInstallContextReason` (`cmd/zcode-acp/main.go:1382-1387`); Linux and Darwin terminal regressions pass. |
+| WR-02 | **still open (narrowed)** | Absolute and CWD-relative `.app`/`Contents`/`Contents/MacOS/<exe>` forms and the absolute `Contents/MacOS` directory are now correct/rejected (`bundle_test.go:252-310`, `bundle_unix_test.go:95-185`). A symlink whose lexical path has no `.app` component still bypasses the classifier — carried forward as WR-02 below. |
+| WR-03 | **fixed** | `readRegularFileBounded` stat-before-open + descriptor re-check + 4 MiB cap (`bundle.go:292-330`, `:335-366`); FIFO regression passes (`bundle_unix_test.go:187-213`). Residual hardening tracked as IN-05/IN-06. |
+| WR-04 | **fixed** | `bundle_test.go` untagged, `bundle_unix_test.go` `!windows`; Linux gate executes parser/resolver/override/scan/app-dir tests; header now matches (`bundle.go:12-16`). |
+| WR-05 | **fixed** | Newest selection in both candidate orders (`bundle_unix_test.go:215-242`), stage row sequence/contiguity (`bundle_unix_test.go:244-275`), `macAppDirs` wiring (`bundle_test.go:384-397`), Darwin fixed-row order (`discover_mac_test.go:227-262`). |
+| IN-01 | **fixed** | `scanMacApps` uses `os.ReadDir`, no `filepath.Glob` in `discovery_darwin.go`; literal-metacharacter test added (`bundle_test.go:421-430`). |
+| IN-02 | **fixed (accepted deviation)** | Cross-platform `.app` interception is now documented on `OverrideInstall` (`discover.go:337-342`) and pinned by `TestMacAppNamedDirectoryIsRejected` (`bundle_test.go:362-382`); no code change is required. |
+| IN-03 | **fixed** | `Install.Layout` lists `mac-app` (`discover.go:68`), the Discover stage comment names the Darwin mac-app stage (`:202-205`), `OverrideInstall` documents the three forms (`:326-348`), and both `--app-server` help strings match (`cmd/zcode-acp/main.go:125-127`, `:325-327`). |
 
 ## Warnings
 
-### WR-01: Invalid `.app` override is silently discarded and reported as "no override configured"
+### WR-02: A symlink into a bundle without an `.app` component still maps to an unvalidated explicit install
 
-**File:** `internal/supervisor/discover.go:338-345`, `internal/supervisor/discover.go:399-404`
+**File:** `internal/supervisor/bundle.go:240-290`, `internal/supervisor/discover.go:376-387`, `internal/supervisor/discover.go:419-426`
 **Classification:** WARNING
-**Issue:** `OverrideInstallContext` maps a `.app`-shaped path through
-`macAppInstall` and returns `(Install{}, false)` on any validation failure
-(`bundle.go:67-113` produces an actionable reason; the branch throws it away).
-`probeOverride` cannot distinguish "no override supplied" from "override
-supplied but rejected", so it records `"no override configured"` and discovery
-continues. With `/Applications/ZCode.app` installed, `zcode-acp --app-server
-/tmp/Broken.app` therefore silently starts a *different* bundle; with nothing
-else installed, the user sees "no ZCode desktop install found" rather than the
-real reason (missing `Contents/Info.plist`, traversal executable, etc.). This
-contradicts the phase truth "incomplete or invalid bundles are rejected with an
-actionable reason" and the README's "the override wins over on-disk discovery".
-The silent fall-through is the only override form with this behavior: a dangling
-`.AppImage` override still fails loud at mount, and an invalid directory still
-yields the explicit shape.
-**Fix:** Carry the rejection reason through the override seam so discovery can
-report it, and fail the override instead of substituting another install:
+**Issue:** The 12-02 classifier fixes the lexical spellings but still resolves nothing:
+`macAppOverridePath` calls `filepath.Abs` (which does not follow symlinks) and matches only the
+literal `.app`/`Contents`/`Contents/MacOS` components. A path that reaches into a bundle *through a
+symlink* has no `.app` component, `enclosingMacApp` finds nothing, and
+`OverrideInstallContextReason` falls into the generic branches at `discover.go:389-426`, returning
+`ok=true` from `probeOverride` ("found: explicit root"). Reproduced with an in-package replay test
+(no source changes) against a valid fixture bundle:
+
+- `~/bin/zcode-link -> /Applications/ZCode.app/Contents/MacOS/ZCode` returns
+  `Install{Root: ~/bin, Binary: ~/bin/zcode-link, Entrypoint: ~/bin/resources/glm/zcode.cjs,
+  Layout: "explicit"}` with `ok=true`. The entrypoint does not exist; discovery reports a hit and
+  the failure is deferred to spawn, exactly the wrong-shape failure WR-02 described.
+- A symlink named anything other than `Contents` that points at `<bundle>/Contents` resolves as a
+  directory and returns the unvalidated explicit shape with an empty `Entrypoint`.
+
+This is the EDGE-PROBE the gap plan explicitly left unresolved (`12-02-PLAN.md` must_haves:
+"a symlink that points at a file INSIDE a bundle without passing through an `.app`-suffixed path
+component ... may still map to the generic binary branch"), so it must be carried forward rather
+than treated as fixed. It also contradicts the new `OverrideInstall` claim that "a path inside such
+a component is always treated as a macOS bundle" for the symlink case.
+**Fix:** classify the resolved target before the generic fallback (one level is enough), and reuse
+the same matched-branch handling:
 
 ```go
-// Probers
-Override func() (Install, string, bool) // reason != "" is the rejection miss
-// probeOverride
-inst, reason, ok := p.Override()
-if !ok {
-    if reason != "" {
-        row.Result = "rejected override: " + reason
-        return row, Install{}, false // and make Discover fail with this row
+// after the first macAppOverridePath(path) miss, before the os.Stat dir branch
+if abs, err := filepath.Abs(path); err == nil {
+    if resolved, err := filepath.EvalSymlinks(abs); err == nil && resolved != abs {
+        if appPath, reason, matched := macAppOverridePath(resolved); matched {
+            // identical handling to the lexical match: return the reason, or
+            // macAppInstall(appPath) and return its result
+        }
     }
-    row.Result = "no override configured"
-    return row, Install{}, false
 }
 ```
 
-If changing the seam is too invasive, add a second seam
-(`OverrideReject func() string`) or have `Discover` call
-`OverrideInstallContext` directly when configured and treat a rejection as
-`ErrNoInstall`; the row must name the failing path/key.
+Factor the matched branch into a helper so the lexical and resolved paths cannot drift. Add
+regression tests for a symlink to `Contents/MacOS/<exe>` and to `Contents` (extend
+`TestMacAppOverrideForms`/`TestMacAppOverridePath`).
 
-### WR-02: Some inside-bundle override spellings fall through to the unvalidated explicit install
+### WR-06: FIFO `zcode-builtin.json` blocks `Discover` indefinitely via `describeRevision`
 
-**File:** `internal/supervisor/bundle.go:222-247`, `internal/supervisor/discover.go:347-357`
+**File:** `internal/supervisor/discover.go:635-648` (read at `:636`), call sites `:514`, `:589`; admission at `:583`, `:624`
 **Classification:** WARNING
-**Issue:** `macAppOverridePath` matches only *lexical* spellings: a basename
-ending `.app`, a basename exactly `Contents` whose parent basename ends `.app`,
-or a file whose parent is `MacOS` with a `Contents`/`.app` grandparent. Paths
-that are inside a bundle but do not contain an `.app` component fail all three
-checks and fall through to the generic directory/binary branches, which return
-an unvalidated `Install`:
+**Issue:** The 12-02 FIFO/size hardening covers `Contents/Info.plist` only. The builtin discovery
+path still performs an unbounded `os.ReadFile` in `describeRevision` on paths that are admitted by a
+stat check that does not require a regular file:
 
-- `--app-server /Applications/ZCode.app/Contents/MacOS` (the directory holding
-  the executable; basename `MacOS`, so no branch matches): `bundleInstallBinary`
-  fails (entrypoint missing), then `discover.go:352-356` returns
-  `Install{Root: .../Contents/MacOS, Binary: .../MacOS/ZCode, Layout: "explicit"}`
-  with `Entrypoint: .../MacOS/resources/glm/zcode.cjs`, which does not exist.
-- `--app-server Contents` or `Contents/MacOS/ZCode` from a CWD inside the app
-  (relative paths): the parent basename is `.`, not `ZCode.app`, so the intended
-  forms are not recognized and the same broken shape is produced.
+- `probeBuiltinBundled` admits `<root>/resources/config/provider/zcode-builtin.json` with
+  `os.Stat(...); err == nil` (`:583`) and then calls `describeRevision` (`:589`). On Linux the
+  unpacked tree lives in user-writable `$HOME/Applications` and `bundleInstall` does not validate
+  the provider table as a regular file.
+- `newestEndpointBuiltin` admits the runtime cache candidate with `!info.IsDir()` (`:624`);
+  `probeBuiltinRuntime` calls `describeRevision` (`:514`).
 
-Discovery reports "found: explicit root", `BuiltinFile` stays empty (the
-bundled-table probe looks under `.../MacOS/resources/...`), and the failure is
-deferred to spawn: Node/Electron reports a missing module or exec, or the
-backend exits with the unpaired provider-env failure. The plan's Task 3
-`fails_when` explicitly lists "any macOS override form is treated as a Linux
-root/binary".
-**Fix:** Resolve the path before matching and reject unsupported inside-bundle
-spellings instead of returning a spawnable shape:
+A FIFO at either path makes `os.ReadFile` wait for a writer forever, so `Discover` hangs at startup
+with no diagnostic — the same T-12-05 threat the gap plan neutralized for `Info.plist`. Reproduced
+with an in-package replay test using `syscall.Mkfifo`: both the bundled and runtime-cache variants
+failed to return from `Discover` within 2 s. A huge regular file is likewise read without a bound.
+This code predates 12-02 (not a regression), but `discover.go` is in this plan's scope and the guard
+is incomplete on the surface the plan set out to harden.
+**Fix:** require regular files at admission and reuse the bounded reader:
 
 ```go
-func macAppOverridePath(path string) (string, bool) {
-    abs, err := filepath.Abs(path)
-    if err != nil {
-        return "", false
-    }
-    clean := filepath.Clean(abs)
-    // existing .app / Contents / Contents/MacOS/<exe> checks on clean
-    // ...
-    // NEW: if the resolved path is inside an .app but not one of the
-    // supported spellings, return an explicit rejection reason.
+// newestEndpointBuiltin
+if info, err := os.Stat(cand); err == nil && info.Mode().IsRegular() {
+    return cand, true
 }
+
+// probeBuiltinBundled
+info, err := os.Stat(bundled)
+if err != nil || !info.Mode().IsRegular() {
+    row.Result = "no regular bundled " + builtinFileName + " under " + winner.Root
+    return row, ""
+}
+
+// describeRevision — diagnostic read must not block/OOM
+data, err := readRegularFileBounded(path, maxBuiltinJSONBytes) // e.g. 1 << 20
 ```
 
-Then have `OverrideInstallContext` report that reason (WR-01) and add tests for
-the absolute `Contents/MacOS` directory and the CWD-relative `Contents` /
-`Contents/MacOS/<exe>` spellings.
-
-### WR-03: `Info.plist` is read without a regular-file guard — a FIFO blocks discovery indefinitely
-
-**File:** `internal/supervisor/bundle.go:252-256` (called from `:76`)
-**Classification:** WARNING
-**Issue:** `readBundleInfo` calls `os.ReadFile(plistPath)` directly. The plan's
-T-12-02 mitigation requires "an existing directory and regular files", and the
-binary/entrypoint/provider checks do use `validateRegularFile`, but `Info.plist`
-does not. A candidate directory matching `ZCode*.app` in the user-writable
-`$HOME/Applications` with a FIFO (or another blocking special file) named
-`Contents/Info.plist` makes `os.ReadFile` block forever; discovery runs before
-any deadline (only `plutil` is bounded), so the wrapper hangs at startup with no
-diagnostic. I reproduced this with `syscall.Mkfifo`: `macAppInstall` did not
-return within the test window. A huge regular file is also read without any
-size bound.
-**Fix:** Open and stat the file first, reject non-regular files, and bound the
-read:
-
-```go
-f, err := os.Open(path)
-if err != nil {
-    return nil, fmt.Errorf("read %s: %w", path, err)
-}
-defer f.Close()
-
-info, err := f.Stat()
-if err != nil {
-    return nil, fmt.Errorf("stat %s: %w", path, err)
-}
-if !info.Mode().IsRegular() {
-    return nil, fmt.Errorf("%s: %w", path, errMacNotRegular)
-}
-
-// Optional: maxInfoPlistSize (e.g. 4 MiB) via io.LimitReader.
-data, err := io.ReadAll(f)
-```
-
-Add a Unix test that a FIFO `Info.plist` is rejected rather than read.
-
-### WR-04: Every phase-12 test is Darwin-tagged; the platform-neutral resolver is untested on the Linux gate
-
-**File:** `internal/supervisor/bundle_internal_test.go:1`, `internal/supervisor/discover_mac_test.go:1`, `internal/supervisor/bundle.go:12-13`
-**Classification:** WARNING
-**Issue:** `bundle.go` states it "is intentionally platform-neutral so the
-resolver is fully covered on Linux CI; only the production scan is gated to
-darwin", but both test files that exercise `macAppInstall`, `parsePlistDict`,
-`macAppOverridePath`, and the mac probe carry `//go:build darwin`. On Linux,
-`mise run ci` (`build`, `vet`, `lint`, `test`, `test-experiments`, ...) compiles
-`bundle.go` (it is reachable through `OverrideInstall`) but executes none of its
-tests; the resolver's test coverage is only on the macOS runners. The claim in
-the file header is therefore false, and a Linux-side refactor of `bundle.go` or
-`discover.go`'s mac branches can pass the required Linux check green.
-**Fix:** Move the platform-neutral tests (`TestMacAppInstall` and its fixture
-helpers, plus a parser table test) into an untagged `bundle_test.go`; keep only
-the genuinely Darwin-specific tests (`TestReadBundleInfoBinaryContext`'s plutil
-fallback, `TestScanMacApps`) in the tagged file, or gate those subtests at
-runtime with `if runtime.GOOS != "darwin" { t.Skip(...) }`. Correct the
-`bundle.go` header comment to match.
-
-### WR-05: Plan-required coverage is missing — newest-bundle selection, Darwin probe order, and production app-dir wiring are unproven
-
-**File:** `internal/supervisor/discover_mac_test.go:128-158`, `internal/supervisor/discovery_darwin.go:93-102`
-**Classification:** WARNING
-**Issue:** The plan's Task 2 requires tests "proving standard-location
-discovery, version selection, rejection rows, probe order". The current tests do
-not prove three of those:
-
-- **Version selection:** `TestMacAppDiscovery` builds two candidates, both with
-  `fixtureMacAppVersion = "4.0.0"` (`:129-130`), and the selection tie-break
-  keeps the first. An implementation that returned the first valid candidate
-  instead of the newest would still pass. `TestMacAppProviderCache` exercises
-  cache-version preference, not app-candidate selection.
-- **Probe order:** the only order assertion, `assertProbeOrder`, lives in the
-  Linux-tagged `discover_test.go:173` and its `documentedProbeNames()` (`:48-53`)
-  does not include `mac-app`; no Darwin test asserts the fixed row sequence
-  (`override`, `mac-app`, `builtin-runtime`, `builtin-bundled`).
-- **Standard-location wiring:** `defaultMacApps(home)` (which hardcodes
-  `/Applications` and `$HOME/Applications`) has no test; `TestScanMacApps`
-  exercises `scanMacApps` with arbitrary temp dirs, so dropping
-  `$HOME/Applications` from `defaultMacApps` would leave every test green.
-
-These are precisely the requirement-level assertions the phase summary claims.
-**Fix:** Add a mac candidate fixture with a newer version (e.g. `4.1.0`) in
-front of/behind a `4.0.0` candidate and assert the selected `Root` and row
-version, not just the layout; add a Darwin `assertProbeOrder` over the fixed
-rows; and extract the directory list from `defaultMacApps` into a testable
-`macAppDirs(home) []string` helper, asserting it yields
-`[/Applications, <home>/Applications]` and only `/Applications` for an empty
-home.
+Add FIFO regressions for both paths alongside `TestReadBundleInfoRejectsFIFO` (see IN-06 for the
+residual race inside the bounded reader itself).
 
 ## Info
 
-### IN-01: `scanMacApps` puts `$HOME` inside a `filepath.Glob` pattern
+### IN-04: Stale comments contradict the gap change
 
-**File:** `internal/supervisor/discovery_darwin.go:117-124`
+**File:** `internal/supervisor/discover.go:172-178`, `internal/supervisor/bundle_test.go:4-9`
 **Classification:** INFO
-**Issue:** `filepath.Glob(filepath.Join(dir, "ZCode*.app"))` treats `dir` (from
-`/Applications` or `$HOME/Applications`) as pattern syntax. A home directory
-containing `[`, `*`, or `?` silently mis-globs: for example
-`/Users/a[1]/Applications` is interpreted as a character class and matches
-nothing (or a wrong sibling directory), and the error is discarded, so the user
-sees "no ZCode*.app in the standard application dirs". macOS short names rarely
-contain those characters, hence Info, but the failure mode is silent.
-**Fix:** Use `os.ReadDir(dir)` and select entries with
-`strings.HasPrefix(name, "ZCode") && strings.HasSuffix(name, ".app")`, as
-`versionDirs` already does elsewhere.
+**Issue:** `Discover`'s doc says "every probe appends a Probe row whether it hits or misses", but
+the new terminal override path appends only the override row and returns before the platform and
+builtin stages (`discover.go:191-199`; `TestRejectedMacOverrideIsTerminal` asserts `len(probes)==1`).
+`bundle_test.go`'s header says "the genuinely Darwin-only plutil/scan tests stay in
+bundle_internal_test.go", but `TestScanMacApps` now lives untagged in `bundle_test.go:402-431` and
+`bundle_internal_test.go` keeps only the plutil/context test.
+**Fix:** Qualify the `Discover` sentence ("every probe appends a row unless a configured override is
+rejected, which is terminal") and correct the `bundle_test.go` header to say the plutil test remains
+in `bundle_internal_test.go` while the scan tests are platform-neutral.
 
-### IN-02: `.app` override interception changes pre-existing Linux/Windows override behavior
+### IN-05: The 4 MiB `Info.plist` cap has no test; the D4 coverage claim overstates verification
 
-**File:** `internal/supervisor/bundle.go:222-226`, `internal/supervisor/discover.go:338-345`
+**File:** `internal/supervisor/bundle.go:56-59`, `:321-327`; `internal/supervisor/bundle_unix_test.go:187-213`
 **Classification:** INFO
-**Issue:** `macAppOverridePath` runs unconditionally on every platform. A
-Linux/Windows path whose basename ends `.app` that was previously accepted as an
-explicit root directory or an arbitrary app-server binary (the generic branches
-at `discover.go:347-357`) is now routed to `macAppInstall` and rejected when it
-is not a valid bundle. The plan requires "existing Linux directory, AppImage,
-and binary override behavior is unchanged" (Task 3), so this is a byte-for-byte
-behavior change for that path class; it is very unlikely in practice, hence
-Info.
-**Fix:** Gate the interception on the host, mirroring the plutil fallback:
+**Issue:** `maxInfoPlistBytes` and `errInfoPlistTooLarge` are enforced by `readRegularFileBounded`,
+but no test references either symbol; `TestReadBundleInfoRejectsFIFO` covers only the non-regular
+arm. A regression that drops the cap (or raises it to `math.MaxInt64`) keeps every test green,
+while `12-02-SUMMARY.md` D4 claims "reads are capped at 4 MiB" as unit-verified. The current code is
+correct by inspection; only the coverage claim is wrong.
+**Fix:** Add a test that writes `maxInfoPlistBytes+1` bytes to `Contents/Info.plist` and asserts
+`readBundleInfo`/`macAppInstall` rejects with `errInfoPlistTooLarge`, then update D4's verification
+reference.
 
-```go
-if runtime.GOOS == goosDarwin {
-    if appPath, ok := macAppOverridePath(path); ok {
-        ...
-    }
-}
-```
+### IN-06: The stat-then-open window still lets a swapped FIFO block the plist read
 
-or document the cross-platform `.app` semantics in the `OverrideInstall` doc and
-add a Linux regression test if the new behavior is deliberate.
-
-### IN-03: Stale/missing documentation around the new macOS layout
-
-**File:** `internal/supervisor/discover.go:184-187`, `internal/supervisor/discover.go:64`, `internal/supervisor/discover.go:309-322`
+**File:** `internal/supervisor/bundle.go:297-330`
 **Classification:** INFO
-**Issue:** The `Discover` stage comment still says "Darwin answers an honest
-diagnostic row", but on Darwin `probeInstallStage` now runs the full `mac-app`
-scan and can select an install. The `Install.Layout` field comment lists
-`"unpacked-appimage" | "appimage" | "deb" | "rpm" | "explicit"` but not
-`"mac-app"`, and the `OverrideInstall` doc comment describes only directories,
-AppImages, and arbitrary binaries — not the three macOS forms. The CLI
-`--app-server` help text (`cmd/zcode-acp/main.go:125-126`, `:325`) also omits
-the macOS forms that README already documents.
-**Fix:** Update the comments to name the Darwin mac-app stage, add `"mac-app"`
-to the `Layout` enumeration, document the `.app`/`Contents`/
-`Contents/MacOS/<exe>` override forms in `OverrideInstall`, and align the flag
-help with README's `--app-server` row.
+**Issue:** `readRegularFileBounded` stats the path, then opens it by path name. If the path is
+replaced by a FIFO between `os.Stat` (regular) and `os.Open`, the open itself blocks waiting for a
+writer; the descriptor re-check runs only after the blocking open. The comment "A special file
+(FIFO, device) can never block discovery" is therefore too strong under a racing writer. Likelihood
+is low (it requires local write access to the bundle directory and precise timing), but the
+mitigation is cheap and the same trust model as WR-03 applies.
+**Fix:** On POSIX open with `O_NONBLOCK` (e.g. a `//go:build !windows` helper
+`openNonBlocking(path)`, since regular-file reads are unaffected) and keep the existing fstat
+re-check; or state the residual race in the comment and note why it is accepted.
 
 ---
 
-_Reviewed: 2026-12-03T19:16:06Z_
+_Reviewed: 2026-12-04T22:02:46Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
