@@ -320,13 +320,22 @@ func ExplicitRootInstall(root string) (Install, bool) {
 }
 
 // OverrideInstall maps an --app-server / ZCODE_ACP_APP_SERVER value into the
-// discovery Install shape (D-04, precedence unchanged): a directory keeps the
-// existing explicit-root behavior (validated when the invariant tree is
-// present, the same unvalidated shape otherwise); a path whose literal
-// basename or EvalSymlinks target ends in .AppImage is a packed install that
-// goes through the managed mount; any other regular file keeps the existing
+// discovery Install shape (D-04, precedence unchanged): a macOS bundle accepts
+// the .app itself, its Contents directory, or its Contents/MacOS/<executable>
+// and is validated through macAppInstall; a directory keeps the existing
+// explicit-root behavior (validated when the invariant tree is present, the
+// same unvalidated shape otherwise); a path whose literal basename or
+// EvalSymlinks target ends in .AppImage is a packed install that goes through
+// the managed mount; any other regular file keeps the existing
 // app-server-binary shape. An empty path reports false so the override row
 // stays an honest "no override configured".
+//
+// A basename ending in .app — or a path inside such a component — is always
+// treated as a macOS bundle on every platform: the shape is unambiguous and a
+// rejected override now fails loud with the validation reason, so a Linux
+// directory or binary literally named *.app is rejected instead of mapped to
+// the explicit shape (IN-02; pinned by TestMacAppNamedDirectoryIsRejected).
+// Every path not shaped that way keeps the existing Linux/Windows behavior.
 //
 // The stored AppImage is always absolute: exec.CommandContext would otherwise
 // PATH-resolve a bare basename (a relative literal is absolutized with
@@ -360,7 +369,11 @@ func OverrideInstallContextReason(ctx context.Context, path string) (Install, st
 		return Install{}, "", false
 	}
 
-	if appPath, ok := macAppOverridePath(path); ok {
+	if appPath, reason, matched := macAppOverridePath(path); matched {
+		if reason != "" {
+			return Install{}, reason, false
+		}
+
 		inst, reason := macAppInstall(ctx, appPath)
 		if reason != "" {
 			return Install{}, reason, false
@@ -414,8 +427,8 @@ func OverrideInstallContextReason(ctx context.Context, path string) (Install, st
 // rejection: a non-empty value means the wrapper was configured with an
 // invalid path (for example a broken .app) and Discover must fail loud instead
 // of substituting another install.
-func (p Probers) probeOverride() (Probe, Install, bool, string) {
-	row := Probe{
+func (p Probers) probeOverride() (row Probe, inst Install, ok bool, reason string) {
+	row = Probe{
 		Name:  "override",
 		Query: "wrapper config: explicit root, macOS .app/Contents/executable, or ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
 	}
@@ -424,7 +437,7 @@ func (p Probers) probeOverride() (Probe, Install, bool, string) {
 
 		return row, Install{}, false, ""
 	}
-	inst, reason, ok := p.Override()
+	inst, reason, ok = p.Override()
 	if !ok {
 		if reason != "" {
 			row.Result = "rejected override: " + reason

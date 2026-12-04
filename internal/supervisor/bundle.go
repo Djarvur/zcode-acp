@@ -215,35 +215,68 @@ func macBundledBuiltinPath(appRoot string) string {
 		filepath.FromSlash(appProviderDir), builtinFileName)
 }
 
+// macOverrideForms names the accepted macOS override spellings in rejection
+// reasons, so the user learns the supported shapes from the diagnostics row.
+const macOverrideForms = "the .app itself, its Contents directory, or its Contents/MacOS/<executable>"
+
 // macAppOverridePath recognizes the three supported macOS override spellings:
 // the .app itself, its Contents directory, and its Contents/MacOS/<exe> file.
-// It maps each to the app root; a path outside those shapes returns false so
-// the Linux override branches stay in charge.
-func macAppOverridePath(path string) (string, bool) {
-	clean := filepath.Clean(path)
+// The path is absolutized and cleaned first, so CWD-relative spellings resolve
+// from inside the bundle. Each supported shape maps to the app root; a path
+// inside a bundle that is not one of those shapes is matched=true with a
+// rejection reason naming the enclosing bundle and the accepted forms (never a
+// spawnable Install with a wrong Entrypoint); matched=false means no .app
+// component is involved, so the Linux override branches stay in charge.
+func macAppOverridePath(path string) (appPath, reason string, matched bool) {
+	if strings.TrimSpace(path) == "" {
+		return "", "", false
+	}
+
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", "", false
+	}
+
+	clean := filepath.Clean(abs)
 	base := filepath.Base(clean)
 	if strings.HasSuffix(base, ".app") {
-		return clean, true
+		return clean, "", true
 	}
 
 	if base == appContentsDir {
 		app := filepath.Dir(clean)
 		if strings.HasSuffix(filepath.Base(app), ".app") {
-			return app, true
+			return app, "", true
 		}
-
-		return "", false
-	}
-
-	if filepath.Base(filepath.Dir(clean)) == appMacOSDir {
+	} else if filepath.Base(filepath.Dir(clean)) == appMacOSDir {
 		contents := filepath.Dir(filepath.Dir(clean))
 		app := filepath.Dir(contents)
 		if filepath.Base(contents) == appContentsDir && strings.HasSuffix(filepath.Base(app), ".app") {
-			return app, true
+			return app, "", true
 		}
 	}
 
-	return "", false
+	if app := enclosingMacApp(clean); app != "" {
+		return "", fmt.Sprintf(
+			"%s is inside the app bundle %s but is not a supported override spelling; accepted forms: %s",
+			clean, app, macOverrideForms), true
+	}
+
+	return "", "", false
+}
+
+// enclosingMacApp returns the nearest ancestor of path (inclusive) whose name
+// ends in .app, or "" when the path is not inside a bundle. path must be
+// absolute and cleaned.
+func enclosingMacApp(path string) string {
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if strings.HasSuffix(filepath.Base(dir), ".app") {
+			return dir
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return ""
+		}
+	}
 }
 
 // readBundleInfo reads the string-valued keys of an Info.plist. XML plists are
