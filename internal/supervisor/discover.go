@@ -46,6 +46,10 @@ const (
 	// :93-97) plus the runtime-provider-tree row and its install-side bundled
 	// fallback row; the platform install stage adds its own rows.
 	probeCount = 8
+
+	// probeNotConsulted is the shared row text for a stage (or registry) that
+	// was skipped because an earlier probe already resolved the install.
+	probeNotConsulted = "not consulted; an earlier probe resolved the install"
 )
 
 // ErrNoInstall is the empty-result outcome: no documented layout matched.
@@ -61,7 +65,7 @@ type Install struct {
 	Binary      string // <root>/zcode
 	Entrypoint  string // <root>/resources/glm/zcode.cjs (invariant relative path)
 	BuiltinFile string // ZCODE_BUILTIN_PROVIDER_CONFIG_FILE value
-	Layout      string // "unpacked-appimage" | "appimage" | "deb" | "rpm" | "explicit"
+	Layout      string // "unpacked-appimage" | "appimage" | "deb" | "rpm" | "mac-app" | "explicit"
 	// AppImage is the resolved packed AppImage path; non-empty means this
 	// backend is mount-first (D-01/D-04): discovery is a pure read, so the
 	// mount happens only after selection, and PrepareMount replaces the
@@ -196,8 +200,8 @@ func (p Probers) Discover(ctx context.Context) (Install, []Probe, error) {
 
 	// The platform install-layout stage: Linux runs the XDG/AppImage/dpkg/
 	// opt/rpm probes in the documented order; Windows runs the native install
-	// stage (directory sources, then the uninstall registry); Darwin answers
-	// an honest diagnostic row.
+	// stage (directory sources, then the uninstall registry); Darwin runs the
+	// mac-app stage over the standard application dirs.
 	stageRows, stageInstall, stageOK := p.probeInstallStage(ctx, found)
 	probes = append(probes, stageRows...)
 	if stageOK && !found {

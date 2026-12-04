@@ -123,7 +123,8 @@ func main() {
 
 	showVersion := flag.Bool("version", false, "print version and exit")
 	appServerFlag := flag.String("app-server", "",
-		"path to a ZCode install root, app-server binary, or packed AppImage overriding discovery — also "+envAppServer)
+		"path to a ZCode install root, app-server binary, packed AppImage, macOS .app, its Contents "+
+			"directory, or its Contents/MacOS/<executable> overriding discovery — also "+envAppServer)
 	modelFlag := flag.String("model", "", "backend model selection as providerId/modelId — also "+envModel)
 	reasoningFlag := flag.String("reasoning-level", "", "reasoning level for --model — also "+envReasoningLevel)
 	apiKeyFlag := flag.String("api-key", "",
@@ -322,7 +323,8 @@ func ompFlagSet() (*flag.FlagSet, *ompFlagValues) {
 	return fs, &ompFlagValues{
 		version: fs.Bool("version", false, "print version and exit"),
 		appServer: fs.String("app-server", "",
-			"path to a ZCode install root, app-server binary, or packed AppImage overriding discovery"),
+			"path to a ZCode install root, app-server binary, packed AppImage, macOS .app, its "+
+				"Contents directory, or its Contents/MacOS/<executable> overriding discovery"),
 		model:          fs.String("model", "", "backend model selection as providerId/modelId"),
 		reasoningLevel: fs.String("reasoning-level", "", "reasoning level for --model"),
 		apiKey:         fs.String("api-key", "", "z.ai API key for authenticate{zai-api-key}"),

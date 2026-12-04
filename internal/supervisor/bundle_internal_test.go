@@ -3,9 +3,9 @@
 package supervisor
 
 // Darwin-only bundle tests: the plutil binary-plist fallback (the OS tool is
-// contacted only on macOS) and the standard-directory scan. The platform-
-// neutral resolver/parser/override tests run in the Linux gate from
-// bundle_test.go; the executable-bit assertions live in bundle_unix_test.go.
+// contacted only on macOS). The platform-neutral resolver/parser/scan/override
+// tests run in the Linux gate from bundle_test.go; the executable-bit
+// assertions live in bundle_unix_test.go.
 
 import (
 	"context"
@@ -37,25 +37,5 @@ func TestReadBundleInfoBinaryContext(t *testing.T) {
 	}
 	if elapsed > time.Second {
 		t.Fatalf("readBundleInfo() took %v with an already-canceled context", elapsed)
-	}
-}
-
-func TestScanMacApps(t *testing.T) {
-	dir := t.TempDir()
-	for _, name := range []string{"ZCode.app", "ZCode Preview.app", "Other.app"} {
-		if err := os.MkdirAll(filepath.Join(dir, name), 0o750); err != nil {
-			t.Fatalf("mkdir %s: %v", name, err)
-		}
-	}
-	writeMacFile(t, filepath.Join(dir, "ZCode.app", "marker"), 0o644)
-
-	got := scanMacApps([]string{dir, dir})
-	if len(got) != 2 {
-		t.Fatalf("scanMacApps = %v, want two deduplicated ZCode*.app dirs", got)
-	}
-	for _, app := range got {
-		if filepath.Base(app) == "Other.app" {
-			t.Fatalf("scanMacApps selected an unrelated app: %v", got)
-		}
 	}
 }

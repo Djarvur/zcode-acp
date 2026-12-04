@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,9 +71,17 @@ func macCanonicalPath(t *testing.T, path string) string {
 	return resolved
 }
 
-// writeMacBundleFixture lays down a complete ZCode.app fixture and returns its
-// app path.
+// writeMacBundleFixture lays down a complete ZCode.app fixture with the
+// default version and returns its app path.
 func writeMacBundleFixture(t *testing.T, app string) string {
+	t.Helper()
+
+	return writeMacBundleFixtureVersion(t, app, fixtureMacAppVersion)
+}
+
+// writeMacBundleFixtureVersion lays down a complete ZCode.app fixture with the
+// given CFBundleShortVersionString and returns its app path.
+func writeMacBundleFixtureVersion(t *testing.T, app, version string) string {
 	t.Helper()
 
 	binary := filepath.Join(app, "Contents", "MacOS", "ZCode")
@@ -101,7 +110,7 @@ func writeMacBundleFixture(t *testing.T, app string) string {
 <key>CFBundleExecutable</key><string>ZCode</string>
 <key>CFBundleShortVersionString</key><string>%s</string>
 </dict></plist>
-`, fixtureMacAppVersion)
+`, version)
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
 		t.Fatalf("write Info.plist: %v", err)
 	}
@@ -203,6 +212,52 @@ func TestMacAppOverrideProbeRow(t *testing.T) {
 		if !strings.Contains(row.Result, want) {
 			t.Fatalf("override row %q missing %q", row.Result, want)
 		}
+	}
+}
+
+// macDocumentedProbeNames is the Darwin fixed-row order: override, the mac-app
+// stage row, then the two builtin rows. mac-app-candidate rows are variable and
+// live between mac-app and builtin-runtime.
+func macDocumentedProbeNames() []string {
+	return []string{"override", "mac-app", "builtin-runtime", "builtin-bundled"}
+}
+
+// TestMacProbeOrder asserts the Darwin fixed-row order and the candidate-row
+// contiguity on a full Discover.
+func TestMacProbeOrder(t *testing.T) {
+	app := writeMacBundleFixture(t, filepath.Join(t.TempDir(), "ZCode.app"))
+
+	_, probes, err := discoverMacApps(t, []string{app})
+	if err != nil {
+		t.Fatalf("discover one valid bundle: %v", err)
+	}
+
+	fixed := make([]string, 0, len(macDocumentedProbeNames()))
+	candidates := make([]int, 0, 1)
+	macIdx, builtinIdx := -1, -1
+
+	for i, row := range probes {
+		if row.Name == "mac-app-candidate" {
+			candidates = append(candidates, i)
+
+			continue
+		}
+
+		fixed = append(fixed, row.Name)
+		switch row.Name {
+		case "mac-app":
+			macIdx = i
+		case "builtin-runtime":
+			builtinIdx = i
+		}
+	}
+
+	if !slices.Equal(fixed, macDocumentedProbeNames()) {
+		t.Fatalf("fixed rows = %v, want %v", fixed, macDocumentedProbeNames())
+	}
+	if len(candidates) != 1 || candidates[0] <= macIdx || candidates[0] >= builtinIdx {
+		t.Fatalf("candidate rows %v must be contiguous between mac-app (%d) and builtin-runtime (%d)",
+			candidates, macIdx, builtinIdx)
 	}
 }
 

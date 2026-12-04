@@ -13,7 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 //nolint:funlen // the table of small rejection branches is the test's point
@@ -180,4 +182,94 @@ func TestMacAppOverrideForms(t *testing.T) {
 			t.Fatalf("a missing .app must report a reason, ok=%v reason=%q", ok, reason)
 		}
 	})
+}
+
+// TestReadBundleInfoRejectsFIFO proves a FIFO Contents/Info.plist is rejected
+// as a non-regular file without blocking discovery (WR-03/T-12-05).
+func TestReadBundleInfoRejectsFIFO(t *testing.T) {
+	fixture := writeMacApp(t)
+	plistPath := filepath.Join(fixture.App, "Contents", "Info.plist")
+	if err := os.Remove(plistPath); err != nil {
+		t.Fatalf("remove Info.plist: %v", err)
+	}
+	if err := syscall.Mkfifo(plistPath, 0o600); err != nil {
+		t.Fatalf("mkfifo Info.plist: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := readBundleInfo(context.Background(), plistPath)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("readBundleInfo(FIFO) error = %v, want a regular-file rejection", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("readBundleInfo blocked on a FIFO Info.plist")
+	}
+}
+
+// TestMacAppNewestSelection proves the stage selects the newest valid bundle
+// in both candidate orders (WR-05): 4.1.0 beats 4.0.0 by Root, Version, and
+// the selected row text.
+func TestMacAppNewestSelection(t *testing.T) {
+	for _, order := range []string{"older first", "newer first"} {
+		t.Run(order, func(t *testing.T) {
+			older := writeMacAppAtVersion(t, filepath.Join(t.TempDir(), "ZCode-old.app"), "4.0.0")
+			newer := writeMacAppAtVersion(t, filepath.Join(t.TempDir(), "ZCode-new.app"), "4.1.0")
+
+			apps := []string{older.App, newer.App}
+			if order == "newer first" {
+				apps = []string{newer.App, older.App}
+			}
+
+			rows, winner, ok := Probers{MacApps: func() []string { return apps }}.
+				probeMacApp(context.Background(), false)
+			if !ok {
+				t.Fatalf("a valid candidate pair must resolve: %+v", rows)
+			}
+			if winner.Root != macCanonicalPath(t, newer.App) || winner.Version != "4.1.0" {
+				t.Fatalf("winner = %+v, want the newest 4.1.0 bundle", winner)
+			}
+			if len(rows) == 0 || !strings.Contains(rows[0].Result, "selected: mac-app version 4.1.0") {
+				t.Fatalf("mac-app row = %+v, want the newest selection", rows)
+			}
+		})
+	}
+}
+
+// TestMacStageRowOrder pins the stage diagnostics sequence: the mac-app row
+// first, then exactly one contiguous mac-app-candidate row per candidate in
+// input order, and an invalid candidate's miss row naming the failing path.
+func TestMacStageRowOrder(t *testing.T) {
+	invalid := writeMacApp(t)
+	if err := os.Remove(invalid.Provider); err != nil {
+		t.Fatalf("remove provider: %v", err)
+	}
+	valid := writeMacApp(t)
+
+	apps := []string{valid.App, invalid.App}
+	rows, winner, ok := Probers{MacApps: func() []string { return apps }}.
+		probeMacApp(context.Background(), false)
+	if !ok || winner.Root != macCanonicalPath(t, valid.App) {
+		t.Fatalf("stage winner = %+v ok=%v, want the valid bundle %q", winner, ok, valid.App)
+	}
+	if len(rows) != len(apps)+1 {
+		t.Fatalf("stage rows = %+v, want one mac-app row plus one row per candidate", rows)
+	}
+	if rows[0].Name != rowMacApp || !strings.Contains(rows[0].Result, "selected: mac-app") {
+		t.Fatalf("first row = %+v, want the selected mac-app row", rows[0])
+	}
+	for i, app := range apps {
+		if row := rows[i+1]; row.Name != rowMacAppCandidate || row.Query != app {
+			t.Fatalf("candidate row %d = %+v, want %s for %s", i, row, rowMacAppCandidate, app)
+		}
+	}
+	if miss := rows[2]; !strings.HasPrefix(miss.Result, "miss:") ||
+		!strings.Contains(miss.Result, "zcode-builtin.json") {
+		t.Fatalf("invalid candidate row = %+v, want a miss naming the provider path", miss)
+	}
 }

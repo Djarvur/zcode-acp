@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -64,6 +65,14 @@ func writeMacApp(t *testing.T) macAppFixture {
 func writeMacAppAt(t *testing.T, app string) macAppFixture {
 	t.Helper()
 
+	return writeMacAppAtVersion(t, app, macFixtureVersion)
+}
+
+// writeMacAppAtVersion lays down a complete bundle at app with the given
+// CFBundleShortVersionString; the build version stays the default.
+func writeMacAppAtVersion(t *testing.T, app, version string) macAppFixture {
+	t.Helper()
+
 	fixture := macAppFixture{
 		App:        app,
 		Binary:     filepath.Join(app, "Contents", "MacOS", "ZCode"),
@@ -82,7 +91,7 @@ func writeMacAppAt(t *testing.T, app string) macAppFixture {
 		}
 	}
 
-	writeMacInfo(t, app, "ZCode", macFixtureVersion, "4.0.0.10870")
+	writeMacInfo(t, app, "ZCode", version, "4.0.0.10870")
 	writeMacFile(t, fixture.Binary, 0o755)
 	writeMacFile(t, fixture.Entrypoint, 0o644)
 	writeMacFile(t, fixture.Provider, 0o644)
@@ -370,4 +379,53 @@ func TestMacAppNamedDirectoryIsRejected(t *testing.T) {
 	if !strings.Contains(reason, "Info.plist") {
 		t.Fatalf("rejection reason %q must name Info.plist", reason)
 	}
+}
+
+// TestMacAppDirs pins the standard-location wiring (WR-05): /Applications plus
+// $HOME/Applications, and only /Applications for an empty home.
+func TestMacAppDirs(t *testing.T) {
+	home := t.TempDir()
+
+	want := []string{"/Applications", filepath.Join(home, "Applications")}
+	if got := macAppDirs(home); !slices.Equal(got, want) {
+		t.Fatalf("macAppDirs(%q) = %v, want %v", home, got, want)
+	}
+
+	if got := macAppDirs(""); !slices.Equal(got, []string{"/Applications"}) {
+		t.Fatalf("macAppDirs(\"\") = %v, want [/Applications]", got)
+	}
+}
+
+// TestScanMacApps pins the os.ReadDir scan (IN-01): ZCode-named .app dirs
+// only, deduplicated across repeated dirs, and glob metacharacters in the
+// scanned directory path treated literally.
+func TestScanMacApps(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"ZCode.app", "ZCode Preview.app", "Other.app"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o750); err != nil {
+			t.Fatalf("mkdir %s: %v", name, err)
+		}
+	}
+	writeMacFile(t, filepath.Join(dir, "ZCode.app", "marker"), 0o644)
+
+	got := scanMacApps([]string{dir, dir})
+	if len(got) != 2 {
+		t.Fatalf("scanMacApps = %v, want two deduplicated ZCode*.app dirs", got)
+	}
+	for _, app := range got {
+		if filepath.Base(app) == "Other.app" {
+			t.Fatalf("scanMacApps selected an unrelated app: %v", got)
+		}
+	}
+
+	t.Run("glob metacharacters are literal", func(t *testing.T) {
+		literalDir := filepath.Join(t.TempDir(), "user[1]", "Applications")
+		if err := os.MkdirAll(filepath.Join(literalDir, "ZCode.app"), 0o750); err != nil {
+			t.Fatalf("mkdir literal app dir: %v", err)
+		}
+
+		if found := scanMacApps([]string{literalDir}); len(found) != 1 {
+			t.Fatalf("scanMacApps(%q) = %v, want the one literal ZCode.app", literalDir, found)
+		}
+	})
 }
