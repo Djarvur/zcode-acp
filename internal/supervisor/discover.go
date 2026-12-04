@@ -95,9 +95,14 @@ type Probe struct {
 // outputs; production fills them with DefaultProbers, whose seams shell out
 // per the matrix commands. A nil seam records an honest miss.
 type Probers struct {
-	// Override is order step 1: an explicit root or builtin file from the
-	// wrapper's own configuration wins over any on-disk discovery.
-	Override func() (Install, bool)
+	// Override is order step 1: an explicit root, macOS .app bundle, or
+	// builtin file from the wrapper's own configuration wins over any on-disk
+	// discovery. The three-state contract: ok=true is a resolved install;
+	// ok=false with a non-empty reason is a configured-but-rejected override
+	// (terminal — Discover fails naming the reason and never substitutes
+	// another install); ok=false with an empty reason is no override
+	// configured.
+	Override func() (Install, string, bool)
 	// XDGQuery runs `xdg-mime query default x-scheme-handler/zcode` and
 	// returns the default handler entry name.
 	XDGQuery func(ctx context.Context) (string, error)
@@ -179,7 +184,15 @@ func (p Probers) Discover(ctx context.Context) (Install, []Probe, error) {
 		}
 	}
 
-	add(p.probeOverride())
+	overrideRow, overrideInstall, overrideOK, overrideReason := p.probeOverride()
+	add(overrideRow, overrideInstall, overrideOK)
+	if overrideReason != "" {
+		// A configured-but-invalid override is terminal by contract: it either
+		// wins or discovery fails loud naming the rejection reason. Silently
+		// substituting a different discovered install would break the README
+		// "the override wins over on-disk discovery" rule (gap 1).
+		return Install{}, probes, emptyResultError(probes)
+	}
 
 	// The platform install-layout stage: Linux runs the XDG/AppImage/dpkg/
 	// opt/rpm probes in the documented order; Windows runs the native install
@@ -331,29 +344,41 @@ func OverrideInstall(path string) (Install, bool) {
 // deadline. macOS .app validation can invoke plutil, so production discovery
 // passes its context here rather than creating an unbounded background operation.
 func OverrideInstallContext(ctx context.Context, path string) (Install, bool) {
+	inst, _, ok := OverrideInstallContextReason(ctx, path)
+
+	return inst, ok
+}
+
+// OverrideInstallContextReason is OverrideInstallContext plus the rejection
+// reason the three-state override seam needs: ok=true is a resolved install;
+// ok=false with a non-empty reason is a configured-but-rejected override the
+// caller must report (macAppInstall's actionable path/key reason); ok=false
+// with an empty reason is no override configured. OverrideInstallContext
+// delegates here so the two exported surfaces cannot drift.
+func OverrideInstallContextReason(ctx context.Context, path string) (Install, string, bool) {
 	if path == "" {
-		return Install{}, false
+		return Install{}, "", false
 	}
 
 	if appPath, ok := macAppOverridePath(path); ok {
 		inst, reason := macAppInstall(ctx, appPath)
 		if reason != "" {
-			return Install{}, false
+			return Install{}, reason, false
 		}
 
-		return inst, true
+		return inst, "", true
 	}
 
 	if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
 		if inst, ok := ExplicitRootInstall(path); ok {
-			return inst, true
+			return inst, "", true
 		}
 
 		return Install{
 			Root:   path,
 			Binary: filepath.Join(path, platformBinaryName()),
 			Layout: "explicit",
-		}, true
+		}, "", true
 	}
 
 	literal := path
@@ -371,7 +396,7 @@ func OverrideInstallContext(ctx context.Context, path string) (Install, bool) {
 			AppImage: resolved,
 			Version:  appImageVersion(resolved),
 			Layout:   layoutAppImage,
-		}, true
+		}, "", true
 	}
 
 	root := filepath.Dir(path)
@@ -381,12 +406,15 @@ func OverrideInstallContext(ctx context.Context, path string) (Install, bool) {
 		Binary:     path,
 		Entrypoint: filepath.Join(root, filepath.FromSlash(entrypointRel)),
 		Layout:     "explicit",
-	}, true
+	}, "", true
 }
 
 // probeOverride is order step 1: the explicit override wins over any on-disk
-// discovery (install-discovery.md :93).
-func (p Probers) probeOverride() (Probe, Install, bool) {
+// discovery (install-discovery.md :93). The returned reason is the override
+// rejection: a non-empty value means the wrapper was configured with an
+// invalid path (for example a broken .app) and Discover must fail loud instead
+// of substituting another install.
+func (p Probers) probeOverride() (Probe, Install, bool, string) {
 	row := Probe{
 		Name:  "override",
 		Query: "wrapper config: explicit root, macOS .app/Contents/executable, or ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
@@ -394,32 +422,37 @@ func (p Probers) probeOverride() (Probe, Install, bool) {
 	if p.Override == nil {
 		row.Result = "no override configured"
 
-		return row, Install{}, false
+		return row, Install{}, false, ""
 	}
-	inst, ok := p.Override()
+	inst, reason, ok := p.Override()
 	if !ok {
+		if reason != "" {
+			row.Result = "rejected override: " + reason
+
+			return row, Install{}, false, reason
+		}
 		row.Result = "no override configured"
 
-		return row, Install{}, false
+		return row, Install{}, false, ""
 	}
 	if decoy := volatileInstallPath(inst); decoy != "" {
 		row.Result = "rejected volatile mount " + decoy
 
-		return row, Install{}, false
+		return row, Install{}, false, ""
 	}
 	if inst.RequiresMount() {
 		row.Result = "found: packed AppImage " + inst.AppImage + describeVersion(inst.Version)
 
-		return row, inst, true
+		return row, inst, true, ""
 	}
 	if inst.Layout == layoutMacApp {
 		row.Result = "found: mac-app " + inst.Root + describeVersion(inst.Version)
 
-		return row, inst, true
+		return row, inst, true, ""
 	}
 	row.Result = "found: explicit root " + inst.Root
 
-	return row, inst, true
+	return row, inst, true, ""
 }
 
 // probeBuiltinRuntime is order step 5's data row: the newest zcode-builtin.json
@@ -676,6 +709,6 @@ func versionComponent(parts []string, i int) int {
 // defaultOverride is the order-step-1 seam. The wrapper's explicit
 // root/builtin configuration surface is wired by the spawn half (plan 03-07);
 // until then discovery always runs the on-disk matrix.
-func defaultOverride() (Install, bool) {
-	return Install{}, false
+func defaultOverride() (Install, string, bool) {
+	return Install{}, "", false
 }

@@ -284,12 +284,12 @@ func e2eDiscoverOverride(ctx context.Context, t *testing.T, fakeBinary string) s
 	t.Helper()
 
 	probers := supervisor.Probers{
-		Override: func() (supervisor.Install, bool) {
+		Override: func() (supervisor.Install, string, bool) {
 			return supervisor.Install{
 				Root:   filepath.Dir(fakeBinary),
 				Binary: fakeBinary,
 				Layout: e2eExplicitLayout,
-			}, true
+			}, "", true
 		},
 		Home:   t.TempDir(),
 		OptDir: filepath.Join(t.TempDir(), "opt"),

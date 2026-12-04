@@ -335,8 +335,10 @@ func writeScratchFile(t *testing.T, ws string) string {
 // discoverRealInstall runs the REAL discovery (the override seam first when
 // ZCODE_ACP_APP_SERVER is set, the production matrix otherwise) and logs
 // every probe row (the diagnostics ARE the product). The override maps through
-// supervisor.OverrideInstall — the single production mapper, never a local
-// mirror. A packed AppImage winner is mounted through the production mount
+// supervisor.OverrideInstallContextReason — the single reason-carrying
+// production mapper, never a local mirror — so an invalid explicit .app fails
+// terminal with its actionable reason instead of silently starting another
+// install. A packed AppImage winner is mounted through the production mount
 // owner and its mounted Install is returned; the mount is stopped by
 // t.Cleanup. A host without an install SKIPS — the full-cycle path needs one.
 func discoverRealInstall(ctx context.Context, t *testing.T) supervisor.Install {
@@ -349,8 +351,8 @@ func discoverRealInstall(ctx context.Context, t *testing.T) supervisor.Install {
 
 	probers := supervisor.DefaultProbers(home, optDir)
 	if override := os.Getenv(envAppServer); override != "" {
-		probers.Override = func() (supervisor.Install, bool) {
-			return supervisor.OverrideInstall(override)
+		probers.Override = func() (supervisor.Install, string, bool) {
+			return supervisor.OverrideInstallContextReason(ctx, override)
 		}
 	}
 

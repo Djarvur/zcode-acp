@@ -26,7 +26,7 @@ const fixtureMacEndpointDir = "endpoint-78d7c3bef4024722642626fe3669a799"
 func macNoHitSeams() []func(*supervisor.Probers) {
 	return []func(*supervisor.Probers){
 		func(p *supervisor.Probers) {
-			p.Override = func() (supervisor.Install, bool) { return supervisor.Install{}, false }
+			p.Override = func() (supervisor.Install, string, bool) { return supervisor.Install{}, "", false }
 		},
 	}
 }
@@ -257,8 +257,8 @@ func TestMacAppOverrideProbeRow(t *testing.T) {
 	for _, seam := range macNoHitSeams() {
 		seam(&p)
 	}
-	p.Override = func() (supervisor.Install, bool) {
-		return supervisor.OverrideInstall(app)
+	p.Override = func() (supervisor.Install, string, bool) {
+		return supervisor.OverrideInstallContextReason(context.Background(), app)
 	}
 
 	_, probes, err := p.Discover(context.Background())
@@ -274,6 +274,43 @@ func TestMacAppOverrideProbeRow(t *testing.T) {
 		if !strings.Contains(row.Result, want) {
 			t.Fatalf("override row %q missing %q", row.Result, want)
 		}
+	}
+}
+
+// TestMacAppInvalidOverrideIsTerminal pins the Darwin terminal-rejection arm:
+// an invalid explicit .app override fails discovery with its actionable reason
+// and the valid standard-location candidate is never substituted.
+func TestMacAppInvalidOverrideIsTerminal(t *testing.T) {
+	app := writeMacBundleFixture(t, filepath.Join(t.TempDir(), "ZCode.app"))
+	broken := filepath.Join(t.TempDir(), "Missing.app")
+	if err := os.MkdirAll(filepath.Join(broken, "Contents"), 0o750); err != nil {
+		t.Fatalf("mkdir broken app: %v", err)
+	}
+
+	p := supervisor.Probers{
+		Home:    t.TempDir(),
+		OptDir:  filepath.Join(t.TempDir(), "ZCode"),
+		MacApps: func() []string { return []string{app} },
+		Override: func() (supervisor.Install, string, bool) {
+			return supervisor.OverrideInstallContextReason(context.Background(), broken)
+		},
+	}
+
+	install, probes, err := p.Discover(context.Background())
+	if !errors.Is(err, supervisor.ErrNoInstall) {
+		t.Fatalf("discover with a rejected mac override err = %v, want ErrNoInstall", err)
+	}
+	if install != (supervisor.Install{}) {
+		t.Fatalf("the valid candidate must not replace the rejected override: %+v", install)
+	}
+
+	row, ok := macProbeRow(probes, "override")
+	if !ok || !strings.Contains(row.Result, "rejected override:") ||
+		!strings.Contains(row.Result, "Info.plist") {
+		t.Fatalf("override row = %+v, want the rejection reason naming Info.plist", row)
+	}
+	if candidates := macProbeRows(probes, "mac-app-candidate"); len(candidates) != 0 {
+		t.Fatalf("the mac stage must not run after a rejected override: %+v", candidates)
 	}
 }
 

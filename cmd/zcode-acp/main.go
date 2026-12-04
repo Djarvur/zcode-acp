@@ -1365,11 +1365,13 @@ func stopMount(mount *supervisor.Mount) error {
 
 // discoverInstall resolves the app-server install: the --app-server override
 // (documented order step 1) when set, production discovery otherwise. The
-// override accepts an install root, an app-server binary, or a packed
-// .AppImage (D-04) — the mapping lives in supervisor.OverrideInstall so the
-// manual real tier shares one implementation. A discovery failure returns the
-// Phase-3 actionable diagnostics — one probe row per attempted probe, never a
-// guess (install-discovery.md :34).
+// override accepts an install root, an app-server binary, a packed .AppImage,
+// or a macOS .app/Contents/Contents/MacOS/<executable> (D-04) — the mapping
+// lives in supervisor.OverrideInstallContextReason so the manual real tier
+// shares one implementation and an invalid explicit override fails terminal
+// with its actionable reason. A discovery failure returns the Phase-3
+// actionable diagnostics — one probe row per attempted probe, never a guess
+// (install-discovery.md :34).
 func discoverInstall(ctx context.Context, appServer string) (supervisor.Install, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -1378,8 +1380,8 @@ func discoverInstall(ctx context.Context, appServer string) (supervisor.Install,
 
 	probers := supervisor.DefaultProbers(home, supervisor.DefaultOptDir())
 	if appServer != "" {
-		probers.Override = func() (supervisor.Install, bool) {
-			return supervisor.OverrideInstallContext(ctx, appServer)
+		probers.Override = func() (supervisor.Install, string, bool) {
+			return supervisor.OverrideInstallContextReason(ctx, appServer)
 		}
 	}
 

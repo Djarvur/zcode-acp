@@ -258,7 +258,7 @@ func snapshotTree(t *testing.T, root string) map[string]string {
 func noHitSeams() []func(*supervisor.Probers) {
 	return []func(*supervisor.Probers){
 		func(p *supervisor.Probers) {
-			p.Override = func() (supervisor.Install, bool) { return supervisor.Install{}, false }
+			p.Override = func() (supervisor.Install, string, bool) { return supervisor.Install{}, "", false }
 		},
 		func(p *supervisor.Probers) { p.XDGQuery = func(context.Context) (string, error) { return "", nil } },
 		func(p *supervisor.Probers) { p.DpkgQuery = func(context.Context) (string, error) { return "", nil } },
@@ -1458,7 +1458,9 @@ func overrideProbes(t *testing.T, path string) []supervisor.Probe {
 	for _, seam := range noHitSeams() {
 		seam(&p)
 	}
-	p.Override = func() (supervisor.Install, bool) { return supervisor.OverrideInstall(path) }
+	p.Override = func() (supervisor.Install, string, bool) {
+		return supervisor.OverrideInstallContextReason(context.Background(), path)
+	}
 
 	_, probes, _ := p.Discover(context.Background())
 
@@ -1487,8 +1489,8 @@ func TestRejectedMacOverrideIsTerminal(t *testing.T) {
 	for _, seam := range noHitSeams() {
 		seam(&p)
 	}
-	p.Override = func() (supervisor.Install, bool) {
-		return supervisor.OverrideInstall(brokenApp)
+	p.Override = func() (supervisor.Install, string, bool) {
+		return supervisor.OverrideInstallContextReason(context.Background(), brokenApp)
 	}
 
 	install, probes, err := p.Discover(context.Background())
