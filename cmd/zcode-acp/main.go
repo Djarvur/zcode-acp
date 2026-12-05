@@ -98,10 +98,10 @@ const (
 	textAuthCodingPlanMode = "individual-coding-plan"
 
 	// accountProviderPrefix marks the level-strict account providers; an
-	// account text-task selection without a level gets the safe default
-	// (the backend refuses the omit-shape with "Reasoning level is required").
-	accountProviderPrefix        = "account:"
-	defaultAccountReasoningLevel = "low"
+	// account text-task selection without a level takes its model's own
+	// advertised level from the auth probe's catalog — never a fabricated
+	// guess (the backend refuses a level the model does not advertise).
+	accountProviderPrefix = "account:"
 )
 
 // Configuration and lifecycle sentinels — wrapped with the dynamic context
@@ -560,7 +560,7 @@ func runOmpText(opts ompOptions) int {
 	// Assembled AFTER authenticate: the recorded auth mode drives the
 	// coding-plan rebind, so the selection that authenticated is the
 	// selection the request carries.
-	code = finishText(ctx, b, textRequest(sel, b.front.AuthMode(), prompt, wsPath, wsKey), method)
+	code = finishText(ctx, b, textRequest(b.front, sel, b.front.AuthMode(), prompt, wsPath, wsKey), method)
 
 	// A mount teardown failure is a runtime failure on every arm (MNT-03):
 	// the text task must not exit 0 over a stale mount.
@@ -695,14 +695,18 @@ func generateText(
 // selection is rebound through the RECORDED auth mode here, so the selection
 // that authenticated is the selection that is sent (T-261124-06).
 func textRequest(
-	sel acpfront.ModelSelection, authMode, prompt, workspacePath, workspaceKey string,
+	front *acpfront.Front, sel acpfront.ModelSelection, authMode, prompt, workspacePath, workspaceKey string,
 ) texttask.Request {
 	selection := texttask.ApplyCodingPlanRebind(sel, authMode)
 	if selection.ReasoningLevel == "" && strings.HasPrefix(selection.ProviderID, accountProviderPrefix) {
-		// Account providers are level-strict; the desktop default selection
-		// may omit the level. A generated chat/branch name does not need a
-		// particular effort, so the lowest advertised level is the safe fill.
-		selection.ReasoningLevel = defaultAccountReasoningLevel
+		// Account providers are level-strict. The auth probe's create reply
+		// is the only catalog this zero-session arm sees: take the model's
+		// advertised default (else its first listed level) and omit the
+		// level when the model advertises none. Never fabricate one.
+		level, hasLevels, ok := front.AdvertisedReasoningLevel(selection.ProviderID, selection.ModelID)
+		if ok && hasLevels {
+			selection.ReasoningLevel = level
+		}
 	}
 
 	return texttask.Request{

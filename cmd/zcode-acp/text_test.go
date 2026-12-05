@@ -32,6 +32,8 @@ const (
 	ompPromptTwo   = "@/tmp/b.txt"
 
 	ompTextModelPersonal   = "OpenCodeGo/deepseek-v4.1-flash"
+	ompAccountProvider     = "account:zai-individual-coding-plan"
+	ompLevelMedium         = "medium"
 	ompTextPromptBody      = "Name this chat."
 	ompTextReply           = "Answer: done"
 	ompTextQuerySource     = "zcode-acp-text-task"
@@ -732,14 +734,15 @@ func TestOmpTextSelectionRebind(t *testing.T) {
 		authMode string
 		want     string
 	}{
-		{"coding plan", acpfront.AuthModeCodingPlan, "account:zai-individual-coding-plan"},
+		{"coding plan", acpfront.AuthModeCodingPlan, ompAccountProvider},
 		{"api key", acpfront.AuthModeAPIKey, providerZaiAPI},
 		{"none", acpfront.AuthModeNone, providerZaiAPI},
 	}
 
+	front := acpfront.New(nil)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := textRequest(sel, tc.authMode, "prompt", "/ws", "/key")
+			req := textRequest(front, sel, tc.authMode, "prompt", "/ws", "/key")
 
 			if req.Selection.ProviderID != tc.want {
 				t.Fatalf("providerId = %q, want %q", req.Selection.ProviderID, tc.want)
@@ -754,22 +757,61 @@ func TestOmpTextSelectionRebind(t *testing.T) {
 			}
 		})
 	}
+}
 
-	t.Run("level-less coding-plan selection gets the account default", func(t *testing.T) {
-		levelLess := acpfront.ModelSelection{ProviderID: providerZaiAPI, ModelID: e2eModel}
-		req := textRequest(levelLess, acpfront.AuthModeCodingPlan, "prompt", "/ws", "/key")
+// TestOmpTextAccountLevelFallback proves the level-strict account fallback
+// uses the model's advertised level from the auth probe's catalog: the
+// listed default wins, an unlisted default falls back to the first advertised
+// level, and a level-less or uncatalogued model omits the level (never a
+// fabricated one).
+func TestOmpTextAccountLevelFallback(t *testing.T) {
+	accountRef := acpfront.ModelRef{ProviderID: ompAccountProvider, ModelID: e2eModel}
+	levels := []acpfront.ReasoningLevel{{Value: ompLevelMedium}, {Value: e2eLevel}}
+	fallback := []struct {
+		name    string
+		entries []acpfront.ModelEntry
+		want    string
+	}{
+		{
+			name:    "default listed",
+			entries: []acpfront.ModelEntry{{Ref: accountRef, ReasoningLevels: levels, DefaultLevel: ompLevelMedium}},
+			want:    ompLevelMedium,
+		},
+		{
+			name: "unlisted default falls back to the first level",
+			entries: []acpfront.ModelEntry{
+				{Ref: accountRef, ReasoningLevels: levels, DefaultLevel: "low"},
+			},
+			want: ompLevelMedium,
+		},
+		{
+			name:    "model without advertised levels omits the level",
+			entries: []acpfront.ModelEntry{{Ref: accountRef}},
+			want:    "",
+		},
+		{
+			name:    "model absent from the probe catalog omits the level",
+			entries: nil,
+			want:    "",
+		},
+	}
+	for _, tc := range fallback {
+		t.Run(tc.name, func(t *testing.T) {
+			front := acpfront.New(nil, acpfront.WithProbeCatalog(tc.entries))
+			levelLess := acpfront.ModelSelection{ProviderID: providerZaiAPI, ModelID: e2eModel}
+			req := textRequest(front, levelLess, acpfront.AuthModeCodingPlan, "prompt", "/ws", "/key")
 
-		if req.Selection.ProviderID != "account:zai-individual-coding-plan" ||
-			req.Selection.ReasoningLevel != defaultAccountReasoningLevel {
-			t.Fatalf("account fallback = %+v, want provider account:… and level %q",
-				req.Selection, defaultAccountReasoningLevel)
-		}
+			if req.Selection.ProviderID != ompAccountProvider || req.Selection.ReasoningLevel != tc.want {
+				t.Fatalf("account fallback = %+v, want provider account:… and level %q",
+					req.Selection, tc.want)
+			}
 
-		apiKey := textRequest(levelLess, acpfront.AuthModeAPIKey, "prompt", "/ws", "/key")
-		if apiKey.Selection.ProviderID != providerZaiAPI || apiKey.Selection.ReasoningLevel != "" {
-			t.Fatalf("api-key level-less selection = %+v, want no fabricated level", apiKey.Selection)
-		}
-	})
+			apiKey := textRequest(front, levelLess, acpfront.AuthModeAPIKey, "prompt", "/ws", "/key")
+			if apiKey.Selection.ProviderID != providerZaiAPI || apiKey.Selection.ReasoningLevel != "" {
+				t.Fatalf("api-key level-less selection = %+v, want no fabricated level", apiKey.Selection)
+			}
+		})
+	}
 }
 
 // TestOmpTextAuth proves the minimal-auth contract on the wire: the personal

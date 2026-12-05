@@ -621,6 +621,14 @@ func (f *Front) probeCreateSetModelReadback(ctx context.Context, watcher *hostsv
 	// reply lacking a session id still latches.
 	watcher.OfferCreateReply(res)
 
+	// The same reply is the advertised-model catalog the zero-session text
+	// arm resolves a level-strict account selection against. Record it even
+	// when a later probe step is skipped: the catalog is in the reply, not
+	// in the session or the poke.
+	if settings, ok := ParseSettings(res); ok {
+		f.recordAdvertisedModels(settings.Model.Available)
+	}
+
 	sid, err := createSessionID(res, "session/create (authenticate probe)")
 	if err != nil {
 		slog.Warn("acpfront: authenticate probe reply carried no session id (poke and close skipped)", "err", err)
