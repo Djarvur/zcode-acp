@@ -19,6 +19,7 @@ import (
 
 const (
 	fixtureMarker     = "18.1.9+zacp.test"
+	fixtureVersion    = "0.0.0-SNAPSHOT-test"
 	fixtureAMD64      = "x86_64"
 	fixtureARM64      = "aarch64"
 	fixtureLipoARM64  = "arm64"
@@ -41,11 +42,11 @@ type fixtureMember struct {
 }
 
 func fixtureContent(arch string) string {
-	return arch + "\n" + fixtureMarker
+	return arch + "\n" + versionStampPrefix + fixtureVersion
 }
 
 func archiveName(spec archiveSpec) string {
-	return "zcode-acp_0.0.0-SNAPSHOT-test_" + spec.label + spec.extension
+	return "zcode-acp_" + fixtureVersion + "_" + spec.label + spec.extension
 }
 
 func defaultArchives() map[string][]fixtureMember {
@@ -262,13 +263,14 @@ func TestVerifierAcceptsValidPlatformArchives(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("verifier exit = %d, want 0; stderr:\n%s", code, stderr)
 	}
+	stamp := versionStampPrefix + fixtureVersion
 	for _, marker := range []string{
-		"PASS linux_amd64: SHA-256, one regular zcode-acp, ELF x86_64, version stamp 18.1.9+zacp.",
-		"PASS linux_arm64: SHA-256, one regular zcode-acp, ELF aarch64, version stamp 18.1.9+zacp.",
-		"PASS darwin_amd64: SHA-256, one regular zcode-acp, lipo -archs x86_64, version stamp 18.1.9+zacp.",
-		"PASS darwin_arm64: SHA-256, one regular zcode-acp, lipo -archs arm64, version stamp 18.1.9+zacp.",
-		"PASS darwin_universal: SHA-256, one regular zcode-acp, lipo -archs x86_64 arm64, version stamp 18.1.9+zacp.",
-		"PASS windows_amd64: SHA-256, one regular zcode-acp.exe, PE x86_64, version stamp 18.1.9+zacp.",
+		"PASS linux_amd64: SHA-256, one regular zcode-acp, ELF x86_64, version stamp " + stamp,
+		"PASS linux_arm64: SHA-256, one regular zcode-acp, ELF aarch64, version stamp " + stamp,
+		"PASS darwin_amd64: SHA-256, one regular zcode-acp, lipo -archs x86_64, version stamp " + stamp,
+		"PASS darwin_arm64: SHA-256, one regular zcode-acp, lipo -archs arm64, version stamp " + stamp,
+		"PASS darwin_universal: SHA-256, one regular zcode-acp, lipo -archs x86_64 arm64, version stamp " + stamp,
+		"PASS windows_amd64: SHA-256, one regular zcode-acp.exe, PE x86_64, version stamp " + stamp,
 	} {
 		if !strings.Contains(stdout, marker) {
 			t.Fatalf("missing PASS marker %q; stdout:\n%s", marker, stdout)
@@ -541,6 +543,14 @@ func TestVerifierRejectsMissingVersionStamp(t *testing.T) {
 	}{
 		{name: "missing", content: fixtureARM64},
 		{name: "wrong build metadata", content: fixtureARM64 + "\n18.1.9+zacpX"},
+		{
+			name:    "source default stamp",
+			content: fixtureARM64 + "\n" + versionStampPrefix + "0",
+		},
+		{
+			name:    "wrong release version",
+			content: fixtureARM64 + "\n" + versionStampPrefix + "1.0.0",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -549,9 +559,37 @@ func TestVerifierRejectsMissingVersionStamp(t *testing.T) {
 			dist := createDist(t, archives)
 
 			code, _, stderr := runVerifier(t, dist, fixtureInspectors())
-			wantDetail := "binary does not carry the 18.1.9+zacp. version stamp"
+			wantDetail := "binary does not carry the " + versionStampPrefix + fixtureVersion + " version stamp"
 			if code != 1 || !strings.Contains(stderr, wantDetail) {
 				t.Fatalf("missing version stamp accepted: exit %d; stderr:\n%s", code, stderr)
+			}
+		})
+	}
+}
+
+func TestArchiveReleaseVersion(t *testing.T) {
+	specs := archiveSpecs()
+	for _, spec := range specs {
+		got, err := archiveReleaseVersion(filepath.Join(t.TempDir(), archiveName(spec)), spec)
+		if err != nil || got != fixtureVersion {
+			t.Fatalf("archiveReleaseVersion(%s) = %q, %v; want %q", spec.label, got, err, fixtureVersion)
+		}
+	}
+
+	linux := specs[0]
+	bad := []struct {
+		name string
+		base string
+	}{
+		{name: "wrong prefix", base: "other_" + fixtureVersion + "_" + linux.label + linux.extension},
+		{name: "wrong extension", base: "zcode-acp_" + fixtureVersion + "_" + linux.label + ".zip"},
+		{name: "wrong label", base: "zcode-acp_" + fixtureVersion + "_darwin_arm64" + linux.extension},
+		{name: "empty version", base: "zcode-acp__" + linux.label + linux.extension},
+	}
+	for _, test := range bad {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := archiveReleaseVersion(test.base, linux); err == nil {
+				t.Fatalf("archiveReleaseVersion(%q, %s) accepted a malformed name", test.base, linux.label)
 			}
 		})
 	}
