@@ -5,11 +5,11 @@ titles: json
 findings:
   - id: CR-01
     severity: critical
-    disposition: open
+    disposition: fixed
     title: "Account level fallback fabricates `low` instead of using the model's advertised level"
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The account fallback is only asserted against its own constant; no fixture validates the level contract"
   - id: WR-02
     severity: warning
@@ -31,7 +31,7 @@ findings:
     severity: info
     disposition: open
     title: "Fixture shell scripts use Go `%q` as if it were POSIX shell quoting"
-open: 7
+open: 5
 total: 7
 recorded: 2026-12-03T20:31:11.646Z
 ---
@@ -40,8 +40,8 @@ recorded: 2026-12-03T20:31:11.646Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| CR-01 | critical | open | - |
-| WR-01 | warning | open | - |
+| CR-01 | critical | fixed | 2e5ad62 — level resolved from the auth probe catalog; fabricated default removed |
+| WR-01 | warning | fixed | 2e5ad62 — fallback table asserts default/first/omit from a seeded catalog |
 | WR-02 | warning | open | - |
 | WR-03 | warning | open | - |
 | IN-01 | info | open | - |

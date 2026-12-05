@@ -5,7 +5,7 @@ titles: json
 findings:
   - id: CR-01
     severity: critical
-    disposition: open
+    disposition: fixed
     title: "Version-stamp verification is vacuous — unstamped binaries pass the release gate"
   - id: WR-01
     severity: warning
@@ -15,7 +15,7 @@ findings:
     severity: info
     disposition: open
     title: "Dead symlink branch in resolveDist"
-open: 3
+open: 2
 total: 3
 recorded: 2026-12-03T18:59:15.194Z
 ---
@@ -24,7 +24,7 @@ recorded: 2026-12-03T18:59:15.194Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| CR-01 | critical | open | - |
+| CR-01 | critical | fixed | 78635e5 — archive version now derived from the basename; exact stamp required |
 | WR-01 | warning | open | - |
 | IN-01 | info | open | - |
 
