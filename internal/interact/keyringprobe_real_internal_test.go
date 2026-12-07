@@ -4,11 +4,12 @@ package interact
 
 // Real-Keychain classification locks (Phase 14 MAUTH-03).
 //
-// The unit suites classify SYNTHETIC stderr markers through the injected exec
-// seam; this file closes the one external-service assumption they cannot: that
-// the real /usr/bin/security emits text the production marker list actually
-// matches. It drives the production classifier (keyringProber.classify) over a
-// REAL security subprocess whose output is not fixture data.
+// The missing arm closes the external-service assumption the synthetic suite
+// cannot: that the real /usr/bin/security emits text the production marker
+// list matches. The locked arm closes the other half — that a locked keychain
+// never hangs the caller and always yields an actionable error, whether
+// security answers a locked marker (non-interactive context) or blocks on an
+// unlock prompt until the probe's own bound fires (GUI-capable session).
 //
 // Hermeticity: the lookups target a throwaway keychain created under
 // t.TempDir() and pass it explicitly as the command's trailing keychain
@@ -16,10 +17,10 @@ package interact
 // only the temp keychain joins the search list while it exists, and
 // delete-keychain removes it again.
 //
-// The locked arm is non-interactive-gated: a GUI session can raise an unlock
-// dialog for a locked keychain, so it runs on CI (no Aqua session) or when
-// ZCODE_ACP_REAL_KEYCHAIN=1 explicitly opts in. The missing arm is safe
-// anywhere — an unlocked keychain answers immediately.
+// The locked arm is environment-gated: a GUI session can raise an unlock
+// dialog, so it runs on CI or when ZCODE_ACP_REAL_KEYCHAIN=1 explicitly opts
+// in. The missing arm is safe anywhere — an unlocked keychain answers
+// immediately.
 
 import (
 	"context"
@@ -160,8 +161,9 @@ func TestKeychainProbeRealMissingItem(t *testing.T) {
 	}
 }
 
-// TestKeychainProbeRealLocked locks the locked arm against the REAL security
-// stderr for a locked keychain. Non-interactive only — see the file header.
+// TestKeychainProbeRealLocked locks the locked-keychain behavior against the
+// REAL security tool: the marker arm when it cannot prompt, or the bounded,
+// actionable timeout arm when an unlock prompt blocks the lookup.
 func TestKeychainProbeRealLocked(t *testing.T) {
 	if os.Getenv("CI") == "" && os.Getenv("ZCODE_ACP_REAL_KEYCHAIN") != "1" {
 		t.Skip("locked-keychain lookup can raise a GUI unlock prompt; runs on CI or with ZCODE_ACP_REAL_KEYCHAIN=1")
@@ -187,34 +189,34 @@ func TestKeychainProbeRealLocked(t *testing.T) {
 			DefaultSecurityBin, "unlock-keychain", "-p", realKeychainPassword, keychain).Run()
 	})
 
-	argv, _, err := loader.LookupCommand()
-	if err != nil {
-		t.Fatalf("LookupCommand: %v", err)
-	}
-
-	_, stderr, execErr := securityRun(t, argv[1:]...)
-	if execErr == nil {
-		t.Fatalf("real security answered a locked keychain with exit 0 (stderr %q)", stderr)
-	}
-
-	var matched string
-
-	for _, marker := range keychainLockedMarkers() {
-		if strings.Contains(stderr, marker) {
-			matched = marker
-
-			break
-		}
-	}
-
-	if matched == "" {
-		t.Fatalf("real locked stderr = %q matches none of the production markers %v "+
-			"(the locked arm would fall through to no-entry)", stderr, keychainLockedMarkers())
-	}
-
+	// A locked keychain has two production-valid outcomes. In a prompt-capable
+	// session the lookup BLOCKS on the unlock dialog, so the probe's own bound
+	// turns it into the timeout arm; in a non-interactive context security
+	// answers the locked marker immediately. Both must stay actionable — that
+	// is the requirement this subtest locks (WR-04).
+	started := time.Now()
 	class, probeErr := realKeychainProber(loader).classify(context.Background())
-	if class != probeClassLocked || !errors.Is(probeErr, ErrKeychainLocked) {
-		t.Fatalf("classify = (%q, %v), want (%q, ErrKeychainLocked)", class, probeErr, probeClassLocked)
+	elapsed := time.Since(started)
+
+	switch {
+	case errors.Is(probeErr, ErrKeychainLocked):
+		if class != probeClassLocked {
+			t.Fatalf("locked classify = (%q, %v), want class %q", class, probeErr, probeClassLocked)
+		}
+	case errors.Is(probeErr, ErrKeychainLookupTimeout):
+		if class != probeClassTimeout {
+			t.Fatalf("timeout classify = (%q, %v), want class %q", class, probeErr, probeClassTimeout)
+		}
+	default:
+		t.Fatalf("classify = (%q, %v), want ErrKeychainLocked or ErrKeychainLookupTimeout", class, probeErr)
+	}
+
+	if elapsed > KeyringProbeTimeout+10*time.Second {
+		t.Fatalf("locked lookup took %s, want it bounded by %s", elapsed, KeyringProbeTimeout)
+	}
+
+	if !strings.Contains(probeErr.Error(), "unlock the login keychain and retry") {
+		t.Fatalf("locked error is not actionable (no unlock hint): %v", probeErr)
 	}
 
 	if strings.Contains(probeErr.Error(), "security:") {

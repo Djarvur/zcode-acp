@@ -28,7 +28,9 @@ var (
 		"keychain probe: the macOS Keychain is locked or cannot prompt " +
 			"(unlock the login keychain and retry)")
 	ErrKeychainLookupTimeout = errors.New(
-		"keychain probe: keychain lookup did not answer within its bound")
+		"keychain probe: keychain lookup did not answer within its bound " +
+			"(the Keychain may be locked or waiting for an unlock prompt; " +
+			"unlock the login keychain and retry)")
 )
 
 // KeyringProbeTimeout bounds the Keychain lookup subprocess.
