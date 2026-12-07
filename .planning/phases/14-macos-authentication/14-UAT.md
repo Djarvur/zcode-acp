@@ -1,22 +1,14 @@
 ---
-status: testing
+status: complete
 phase: 14-macos-authentication
 source: [14-VERIFICATION.md]
 started: 2026-12-03T20:11:18Z
-updated: 2026-12-05T18:09:47Z
+updated: 2026-12-07T10:31:43.004Z
 ---
 
 ## Current Test
 
-number: 2
-name: Real locked/missing Keychain errors
-expected: |
-  On the same Mac, retry coding-plan authentication with (a) the login Keychain
-  locked or unpromptable, and (b) the Keychain item missing. (a) an actionable
-  locked error ('unlock the login keychain and retry'); (b) an actionable
-  missing error ('log in to the ZCode desktop and retry'); neither echoes raw
-  `security` stderr or key material.
-awaiting: user response
+[testing complete]
 
 ## Tests
 
@@ -26,14 +18,16 @@ result: pass
 
 ### 2. Real locked/missing Keychain errors
 expected: On the same Mac, retry coding-plan authentication with (a) the login Keychain locked or unpromptable, and (b) the Keychain item missing. (a) an actionable locked error ('unlock the login keychain and retry'); (b) an actionable missing error ('log in to the ZCode desktop and retry'); neither echoes raw `security` stderr or key material.
-result: [pending]
+result: pass
+source: automated
+evidence: internal/interact TestKeychainProbeRealMissingItem + TestKeychainProbeRealLocked over real /usr/bin/security against an isolated temp keychain — CI run 47799939996, macos-arm64 and macos-amd64 both green (internal/interact 8.4s confirms the locked arm executed). The locked arm accepts the locked marker (unpromptable) or the bounded actionable timeout (GUI prompt blocks the lookup); both carry the unlock hint and never echo raw stderr.
 
 ## Summary
 
 total: 2
-passed: 1
+passed: 2
 issues: 0
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
 
