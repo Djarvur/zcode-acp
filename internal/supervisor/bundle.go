@@ -9,8 +9,11 @@
 //	ZCode.app/Contents/Resources/config/provider/zcode-builtin.json
 //	ZCode.app/Contents/Info.plist
 //
-// This file is intentionally platform-neutral so the resolver is fully covered
-// on Linux CI; only the production scan is gated to darwin.
+// This file is intentionally platform-neutral: the Linux and macOS gates
+// execute the resolver tests (bundle_test.go, bundle_unix_test.go), while the
+// Windows gate runs the Windows-safe untagged subset and skips the !windows
+// file. Only the plutil fallback and the standard-directory scan are gated to
+// darwin.
 
 package supervisor
 
@@ -20,6 +23,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,6 +53,11 @@ const (
 	// context has no deadline. Caller cancellation still shortens this window.
 	plistConversionTimeout = 5 * time.Second
 
+	// maxInfoPlistBytes bounds the Info.plist read: an Info.plist is bundle
+	// metadata, never a multi-megabyte payload, so a larger file is rejected
+	// before plutil could see it (T-12-05).
+	maxInfoPlistBytes = 4 << 20
+
 	plistKindDict   = "dict"
 	plistKindString = "string"
 	plistKindArray  = "array"
@@ -58,6 +67,7 @@ var (
 	errMacNotRegular      = errors.New("not a regular file")
 	errPlistTopLevel      = errors.New("top-level plist value is not a dict")
 	errPlistUnexpectedEnd = errors.New("unexpected end element while reading a value")
+	errInfoPlistTooLarge  = errors.New("bundle Info.plist exceeds the size cap")
 )
 
 // macAppInstall validates a macOS .app bundle and returns the Install consumed
@@ -215,44 +225,117 @@ func macBundledBuiltinPath(appRoot string) string {
 		filepath.FromSlash(appProviderDir), builtinFileName)
 }
 
+// macOverrideForms names the accepted macOS override spellings in rejection
+// reasons, so the user learns the supported shapes from the diagnostics row.
+const macOverrideForms = "the .app itself, its Contents directory, or its Contents/MacOS/<executable>"
+
 // macAppOverridePath recognizes the three supported macOS override spellings:
 // the .app itself, its Contents directory, and its Contents/MacOS/<exe> file.
-// It maps each to the app root; a path outside those shapes returns false so
-// the Linux override branches stay in charge.
-func macAppOverridePath(path string) (string, bool) {
-	clean := filepath.Clean(path)
+// The path is absolutized and cleaned first, so CWD-relative spellings resolve
+// from inside the bundle. Each supported shape maps to the app root; a path
+// inside a bundle that is not one of those shapes is matched=true with a
+// rejection reason naming the enclosing bundle and the accepted forms (never a
+// spawnable Install with a wrong Entrypoint); matched=false means no .app
+// component is involved, so the Linux override branches stay in charge.
+func macAppOverridePath(path string) (appPath, reason string, matched bool) {
+	if strings.TrimSpace(path) == "" {
+		return "", "", false
+	}
+
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", "", false
+	}
+
+	clean := filepath.Clean(abs)
 	base := filepath.Base(clean)
 	if strings.HasSuffix(base, ".app") {
-		return clean, true
+		return clean, "", true
 	}
 
 	if base == appContentsDir {
 		app := filepath.Dir(clean)
 		if strings.HasSuffix(filepath.Base(app), ".app") {
-			return app, true
+			return app, "", true
 		}
-
-		return "", false
-	}
-
-	if filepath.Base(filepath.Dir(clean)) == appMacOSDir {
+	} else if filepath.Base(filepath.Dir(clean)) == appMacOSDir {
 		contents := filepath.Dir(filepath.Dir(clean))
 		app := filepath.Dir(contents)
 		if filepath.Base(contents) == appContentsDir && strings.HasSuffix(filepath.Base(app), ".app") {
-			return app, true
+			return app, "", true
 		}
 	}
 
-	return "", false
+	if app := enclosingMacApp(clean); app != "" {
+		return "", fmt.Sprintf(
+			"%s is inside the app bundle %s but is not a supported override spelling; accepted forms: %s",
+			clean, app, macOverrideForms), true
+	}
+
+	return "", "", false
+}
+
+// enclosingMacApp returns the nearest ancestor of path (inclusive) whose name
+// ends in .app, or "" when the path is not inside a bundle. path must be
+// absolute and cleaned.
+func enclosingMacApp(path string) string {
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if strings.HasSuffix(filepath.Base(dir), ".app") {
+			return dir
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return ""
+		}
+	}
+}
+
+// readRegularFileBounded stats before opening, re-checks the opened descriptor,
+// and caps the read. A special file (FIFO, device) can never block discovery:
+// os.ReadFile on a FIFO waits for a writer forever, so a non-regular file is
+// rejected before any open (WR-03/T-12-05). The stat-before-open plus
+// re-check is the repo's bounded-read guard (internal/texttask/prompt.go).
+func readRegularFileBounded(path string, limit int64) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: %w", path, errMacNotRegular)
+	}
+
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+
+	defer func() { _ = file.Close() }()
+
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !opened.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: %w", path, errMacNotRegular)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s: %w (%d bytes max)", path, errInfoPlistTooLarge, limit)
+	}
+
+	return data, nil
 }
 
 // readBundleInfo reads the string-valued keys of an Info.plist. XML plists are
 // parsed in-process; a binary plist is converted with the macOS plutil tool
 // when available. Tests use XML fixtures and never invoke plutil.
 func readBundleInfo(ctx context.Context, path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := readRegularFileBounded(path, maxInfoPlistBytes)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, err
 	}
 
 	props, parseErr := parsePlistDict(data)

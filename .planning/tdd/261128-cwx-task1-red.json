@@ -1,0 +1,10 @@
+{
+  "command": "go test -race -count=1 -run '^TestSessionResumeEmitsCommandCatalog$' ./internal/acpfront",
+  "exitCode": 1,
+  "targetTest": "TestSessionResumeEmitsCommandCatalog",
+  "targetFile": "internal/acpfront/catalog_resume_test.go",
+  "expected": "TestSessionResumeEmitsCommandCatalog fails on its first count assertion: after session/new and one successful session/resume of that id, the client collected ZERO catalog frames addressed to the resumed id (want exactly ONE). The later assertions (the frame's items, the refused resume, the second resume) are not reached at RED.",
+  "actual": "The target test executed and failed on its first count assertion with 'after one resume the client collected 0 catalog frames addressed to sess_fix1, want exactly ONE' (internal/acpfront/catalog_resume_test.go:48); exit code 1. The package compiled and loaded; the harness log shows the session opened and then resumed, so the zero is a missing emission, not a failed resume.",
+  "semanticAssessment": "Genuine RED. The package compiled and loaded, and the target test ran (0.01 s) and failed on the planned assertion: the zero-frames count after the first successful session/resume. No compile, fixture, scenario or unrelated failure; the session/resume itself succeeded (the front logged 'session resumed session=sess_fix1' before the assertion fired). The item, refused-resume and second-resume assertions that follow the first count were not reached, as the plan expects of the RED run.",
+  "output": "2026/11/28 15:35:49 INFO acpfront: session opened session=sess_fix1\n2026/11/28 15:35:49 INFO acpfront: session resumed session=sess_fix1\n2026/11/28 15:35:49 INFO connection closed cause=\"io: read/write on closed pipe\"\n2026/11/28 15:35:49 WARN zcode: read loop ended err=\"io: read/write on closed pipe\"\n2026/11/28 15:35:49 INFO connection closed cause=\"io: read/write on closed pipe\"\n--- FAIL: TestSessionResumeEmitsCommandCatalog (0.01s)\n    catalog_resume_test.go:48: after one resume the client collected 0 catalog frames addressed to sess_fix1, want exactly ONE\nFAIL\nFAIL\tgithub.com/Djarvur/zcode-acp/internal/acpfront\t0.021s\nFAIL\n"
+}

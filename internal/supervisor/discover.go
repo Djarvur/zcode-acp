@@ -46,6 +46,10 @@ const (
 	// :93-97) plus the runtime-provider-tree row and its install-side bundled
 	// fallback row; the platform install stage adds its own rows.
 	probeCount = 8
+
+	// probeNotConsulted is the shared row text for a stage (or registry) that
+	// was skipped because an earlier probe already resolved the install.
+	probeNotConsulted = "not consulted; an earlier probe resolved the install"
 )
 
 // ErrNoInstall is the empty-result outcome: no documented layout matched.
@@ -61,7 +65,7 @@ type Install struct {
 	Binary      string // <root>/zcode
 	Entrypoint  string // <root>/resources/glm/zcode.cjs (invariant relative path)
 	BuiltinFile string // ZCODE_BUILTIN_PROVIDER_CONFIG_FILE value
-	Layout      string // "unpacked-appimage" | "appimage" | "deb" | "rpm" | "explicit"
+	Layout      string // "unpacked-appimage" | "appimage" | "deb" | "rpm" | "mac-app" | "explicit"
 	// AppImage is the resolved packed AppImage path; non-empty means this
 	// backend is mount-first (D-01/D-04): discovery is a pure read, so the
 	// mount happens only after selection, and PrepareMount replaces the
@@ -95,9 +99,14 @@ type Probe struct {
 // outputs; production fills them with DefaultProbers, whose seams shell out
 // per the matrix commands. A nil seam records an honest miss.
 type Probers struct {
-	// Override is order step 1: an explicit root or builtin file from the
-	// wrapper's own configuration wins over any on-disk discovery.
-	Override func() (Install, bool)
+	// Override is order step 1: an explicit root, macOS .app bundle, or
+	// builtin file from the wrapper's own configuration wins over any on-disk
+	// discovery. The three-state contract: ok=true is a resolved install;
+	// ok=false with a non-empty reason is a configured-but-rejected override
+	// (terminal — Discover fails naming the reason and never substitutes
+	// another install); ok=false with an empty reason is no override
+	// configured.
+	Override func() (Install, string, bool)
 	// XDGQuery runs `xdg-mime query default x-scheme-handler/zcode` and
 	// returns the default handler entry name.
 	XDGQuery func(ctx context.Context) (string, error)
@@ -179,12 +188,20 @@ func (p Probers) Discover(ctx context.Context) (Install, []Probe, error) {
 		}
 	}
 
-	add(p.probeOverride())
+	overrideRow, overrideInstall, overrideOK, overrideReason := p.probeOverride()
+	add(overrideRow, overrideInstall, overrideOK)
+	if overrideReason != "" {
+		// A configured-but-invalid override is terminal by contract: it either
+		// wins or discovery fails loud naming the rejection reason. Silently
+		// substituting a different discovered install would break the README
+		// "the override wins over on-disk discovery" rule (gap 1).
+		return Install{}, probes, emptyResultError(probes)
+	}
 
 	// The platform install-layout stage: Linux runs the XDG/AppImage/dpkg/
 	// opt/rpm probes in the documented order; Windows runs the native install
-	// stage (directory sources, then the uninstall registry); Darwin answers
-	// an honest diagnostic row.
+	// stage (directory sources, then the uninstall registry); Darwin runs the
+	// mac-app stage over the standard application dirs.
 	stageRows, stageInstall, stageOK := p.probeInstallStage(ctx, found)
 	probes = append(probes, stageRows...)
 	if stageOK && !found {
@@ -307,13 +324,22 @@ func ExplicitRootInstall(root string) (Install, bool) {
 }
 
 // OverrideInstall maps an --app-server / ZCODE_ACP_APP_SERVER value into the
-// discovery Install shape (D-04, precedence unchanged): a directory keeps the
-// existing explicit-root behavior (validated when the invariant tree is
-// present, the same unvalidated shape otherwise); a path whose literal
-// basename or EvalSymlinks target ends in .AppImage is a packed install that
-// goes through the managed mount; any other regular file keeps the existing
+// discovery Install shape (D-04, precedence unchanged): a macOS bundle accepts
+// the .app itself, its Contents directory, or its Contents/MacOS/<executable>
+// and is validated through macAppInstall; a directory keeps the existing
+// explicit-root behavior (validated when the invariant tree is present, the
+// same unvalidated shape otherwise); a path whose literal basename or
+// EvalSymlinks target ends in .AppImage is a packed install that goes through
+// the managed mount; any other regular file keeps the existing
 // app-server-binary shape. An empty path reports false so the override row
 // stays an honest "no override configured".
+//
+// A basename ending in .app — or a path inside such a component — is always
+// treated as a macOS bundle on every platform: the shape is unambiguous and a
+// rejected override now fails loud with the validation reason, so a Linux
+// directory or binary literally named *.app is rejected instead of mapped to
+// the explicit shape (IN-02; pinned by TestMacAppNamedDirectoryIsRejected).
+// Every path not shaped that way keeps the existing Linux/Windows behavior.
 //
 // The stored AppImage is always absolute: exec.CommandContext would otherwise
 // PATH-resolve a bare basename (a relative literal is absolutized with
@@ -331,29 +357,45 @@ func OverrideInstall(path string) (Install, bool) {
 // deadline. macOS .app validation can invoke plutil, so production discovery
 // passes its context here rather than creating an unbounded background operation.
 func OverrideInstallContext(ctx context.Context, path string) (Install, bool) {
+	inst, _, ok := OverrideInstallContextReason(ctx, path)
+
+	return inst, ok
+}
+
+// OverrideInstallContextReason is OverrideInstallContext plus the rejection
+// reason the three-state override seam needs: ok=true is a resolved install;
+// ok=false with a non-empty reason is a configured-but-rejected override the
+// caller must report (macAppInstall's actionable path/key reason); ok=false
+// with an empty reason is no override configured. OverrideInstallContext
+// delegates here so the two exported surfaces cannot drift.
+func OverrideInstallContextReason(ctx context.Context, path string) (Install, string, bool) {
 	if path == "" {
-		return Install{}, false
+		return Install{}, "", false
 	}
 
-	if appPath, ok := macAppOverridePath(path); ok {
-		inst, reason := macAppInstall(ctx, appPath)
+	if appPath, reason, matched := macAppOverridePath(path); matched {
 		if reason != "" {
-			return Install{}, false
+			return Install{}, reason, false
 		}
 
-		return inst, true
+		inst, reason := macAppInstall(ctx, appPath)
+		if reason != "" {
+			return Install{}, reason, false
+		}
+
+		return inst, "", true
 	}
 
 	if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
 		if inst, ok := ExplicitRootInstall(path); ok {
-			return inst, true
+			return inst, "", true
 		}
 
 		return Install{
 			Root:   path,
 			Binary: filepath.Join(path, platformBinaryName()),
 			Layout: "explicit",
-		}, true
+		}, "", true
 	}
 
 	literal := path
@@ -371,7 +413,7 @@ func OverrideInstallContext(ctx context.Context, path string) (Install, bool) {
 			AppImage: resolved,
 			Version:  appImageVersion(resolved),
 			Layout:   layoutAppImage,
-		}, true
+		}, "", true
 	}
 
 	root := filepath.Dir(path)
@@ -381,45 +423,53 @@ func OverrideInstallContext(ctx context.Context, path string) (Install, bool) {
 		Binary:     path,
 		Entrypoint: filepath.Join(root, filepath.FromSlash(entrypointRel)),
 		Layout:     "explicit",
-	}, true
+	}, "", true
 }
 
 // probeOverride is order step 1: the explicit override wins over any on-disk
-// discovery (install-discovery.md :93).
-func (p Probers) probeOverride() (Probe, Install, bool) {
-	row := Probe{
+// discovery (install-discovery.md :93). The returned reason is the override
+// rejection: a non-empty value means the wrapper was configured with an
+// invalid path (for example a broken .app) and Discover must fail loud instead
+// of substituting another install.
+func (p Probers) probeOverride() (row Probe, inst Install, ok bool, reason string) {
+	row = Probe{
 		Name:  "override",
 		Query: "wrapper config: explicit root, macOS .app/Contents/executable, or ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
 	}
 	if p.Override == nil {
 		row.Result = "no override configured"
 
-		return row, Install{}, false
+		return row, Install{}, false, ""
 	}
-	inst, ok := p.Override()
+	inst, reason, ok = p.Override()
 	if !ok {
+		if reason != "" {
+			row.Result = "rejected override: " + reason
+
+			return row, Install{}, false, reason
+		}
 		row.Result = "no override configured"
 
-		return row, Install{}, false
+		return row, Install{}, false, ""
 	}
 	if decoy := volatileInstallPath(inst); decoy != "" {
 		row.Result = "rejected volatile mount " + decoy
 
-		return row, Install{}, false
+		return row, Install{}, false, ""
 	}
 	if inst.RequiresMount() {
 		row.Result = "found: packed AppImage " + inst.AppImage + describeVersion(inst.Version)
 
-		return row, inst, true
+		return row, inst, true, ""
 	}
 	if inst.Layout == layoutMacApp {
 		row.Result = "found: mac-app " + inst.Root + describeVersion(inst.Version)
 
-		return row, inst, true
+		return row, inst, true, ""
 	}
 	row.Result = "found: explicit root " + inst.Root
 
-	return row, inst, true
+	return row, inst, true, ""
 }
 
 // probeBuiltinRuntime is order step 5's data row: the newest zcode-builtin.json
@@ -676,6 +726,6 @@ func versionComponent(parts []string, i int) int {
 // defaultOverride is the order-step-1 seam. The wrapper's explicit
 // root/builtin configuration surface is wired by the spawn half (plan 03-07);
 // until then discovery always runs the on-disk matrix.
-func defaultOverride() (Install, bool) {
-	return Install{}, false
+func defaultOverride() (Install, string, bool) {
+	return Install{}, "", false
 }

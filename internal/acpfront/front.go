@@ -123,6 +123,14 @@ type Front struct {
 	settingsMu sync.Mutex
 	settings   map[string]json.RawMessage
 
+	// advertisedModelsMu guards advertisedModels: the advertised model
+	// entries from the coding-plan auth probe's session/create reply. The
+	// zero-session text arm has no other catalog source, so its account
+	// level-strict fallback resolves from this snapshot instead of
+	// fabricating a level.
+	advertisedModelsMu sync.RWMutex
+	advertisedModels   []ModelEntry
+
 	// catalogSink is the connection-bound asynchronous update sink. The
 	// refresh gate is single-flight; pending folds any different signal into
 	// one follow-up pass, while an identical signal during a pass is ignored.
@@ -222,6 +230,13 @@ func WithCommandRoots(roots ...string) Option {
 // setModel follow-up (D-03, Open Question 4 resolution).
 func WithModel(sel ModelSelection) Option {
 	return func(f *Front) { f.model = &sel }
+}
+
+// WithProbeCatalog seeds the advertised model catalog the account text-task
+// fallback resolves against (test seam; production records it from the
+// coding-plan auth probe's session/create reply).
+func WithProbeCatalog(entries []ModelEntry) Option {
+	return func(f *Front) { f.recordAdvertisedModels(entries) }
 }
 
 // WithStreamCeiling sets the per-turn stream queue's byte ceiling (the WR-03
@@ -686,6 +701,22 @@ func (f *Front) Cancel(ctx context.Context, sessionID string) error {
 	return nil
 }
 
+// NoteHumanWait forwards one human-ask wait transition to the named
+// session's turn machine — the UserInputWaitObserver wireResponder installs
+// on the Responder (quick task 261128-sux): the machine holds the turn out
+// of the no-progress watchdog and the quiet-window fallback while a
+// requestUserInput dialog waits for the person, and gets a fresh progress
+// budget when the last ask ends. A session the front holds no machine for
+// is dropped without effect.
+func (f *Front) NoteHumanWait(sessionID, requestID string, waiting bool) {
+	st, err := f.registry.Get(sessionID)
+	if err != nil {
+		return
+	}
+
+	st.Machine.NoteHumanWait(requestID, waiting)
+}
+
 // The config-option ids the translator renders (configoptions.go) — the
 // picker's switch keys, the validation whitelist's vocabulary. The model
 // id's string doubles as the setModel params' wire key (the dialect spells
@@ -914,6 +945,38 @@ func (f *Front) CommandCatalog(ctx context.Context, sessionID string) []acpport.
 	})
 
 	return items
+}
+
+// AdvertisedReasoningLevel resolves the reasoning level the auth probe's
+// catalog advertises for one model: its DefaultLevel when that level is
+// listed, else the first listed level. hasLevels=false means the model
+// advertises no levels (the request must omit the level); ok=false means the
+// probe never captured the model (the caller must not fabricate a level
+// either).
+func (f *Front) AdvertisedReasoningLevel(providerID, modelID string) (level string, hasLevels, ok bool) {
+	f.advertisedModelsMu.RLock()
+	defer f.advertisedModelsMu.RUnlock()
+
+	for i := range f.advertisedModels {
+		entry := &f.advertisedModels[i]
+		if entry.Ref.ProviderID != providerID || entry.Ref.ModelID != modelID {
+			continue
+		}
+		if len(entry.ReasoningLevels) == 0 {
+			return "", false, true
+		}
+		if entry.DefaultLevel != "" {
+			for _, advertised := range entry.ReasoningLevels {
+				if advertised.Value == entry.DefaultLevel {
+					return entry.DefaultLevel, true, true
+				}
+			}
+		}
+
+		return entry.ReasoningLevels[0].Value, true, true
+	}
+
+	return "", false, false
 }
 
 // newSessionMachine is the ONE prompt-machine constructor the front uses:
@@ -1588,6 +1651,21 @@ func (f *Front) dropSettings(sessionID string) {
 	defer f.settingsMu.Unlock()
 
 	delete(f.settings, sessionID)
+}
+
+// recordAdvertisedModels stores the advertised model entries from the auth
+// probe's session/create reply. The probe is the only session the
+// zero-session text arm starts, so its reply is the catalog source for the
+// account text-task fallback. An empty list records nothing — the previous
+// snapshot stays rather than degrading to "no catalog".
+func (f *Front) recordAdvertisedModels(entries []ModelEntry) {
+	if len(entries) == 0 {
+		return
+	}
+	f.advertisedModelsMu.Lock()
+	defer f.advertisedModelsMu.Unlock()
+
+	f.advertisedModels = entries
 }
 
 // dropCwd removes one session's cwd entry (SESS-01 teardown — the map

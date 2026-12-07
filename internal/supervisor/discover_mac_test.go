@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ const fixtureMacEndpointDir = "endpoint-78d7c3bef4024722642626fe3669a799"
 func macNoHitSeams() []func(*supervisor.Probers) {
 	return []func(*supervisor.Probers){
 		func(p *supervisor.Probers) {
-			p.Override = func() (supervisor.Install, bool) { return supervisor.Install{}, false }
+			p.Override = func() (supervisor.Install, string, bool) { return supervisor.Install{}, "", false }
 		},
 	}
 }
@@ -70,9 +71,17 @@ func macCanonicalPath(t *testing.T, path string) string {
 	return resolved
 }
 
-// writeMacBundleFixture lays down a complete ZCode.app fixture and returns its
-// app path.
+// writeMacBundleFixture lays down a complete ZCode.app fixture with the
+// default version and returns its app path.
 func writeMacBundleFixture(t *testing.T, app string) string {
+	t.Helper()
+
+	return writeMacBundleFixtureVersion(t, app, fixtureMacAppVersion)
+}
+
+// writeMacBundleFixtureVersion lays down a complete ZCode.app fixture with the
+// given CFBundleShortVersionString and returns its app path.
+func writeMacBundleFixtureVersion(t *testing.T, app, version string) string {
 	t.Helper()
 
 	binary := filepath.Join(app, "Contents", "MacOS", "ZCode")
@@ -101,7 +110,7 @@ func writeMacBundleFixture(t *testing.T, app string) string {
 <key>CFBundleExecutable</key><string>ZCode</string>
 <key>CFBundleShortVersionString</key><string>%s</string>
 </dict></plist>
-`, fixtureMacAppVersion)
+`, version)
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
 		t.Fatalf("write Info.plist: %v", err)
 	}
@@ -175,77 +184,6 @@ func TestMacAppDiscoveryRejectsInvalid(t *testing.T) {
 	}
 }
 
-//nolint:cyclop,funlen // each override spelling is a separate acceptance branch
-func TestMacAppOverrideForms(t *testing.T) {
-	app := writeMacBundleFixture(t, filepath.Join(t.TempDir(), "ZCode.app"))
-	canonical := macCanonicalPath(t, app)
-
-	want, ok := supervisor.OverrideInstall(app)
-	if !ok {
-		t.Fatal("the .app override must resolve")
-	}
-	if want.Layout != fixtureMacAppLayout || want.Root != canonical || want.Version != fixtureMacAppVersion {
-		t.Fatalf("app override = %+v", want)
-	}
-
-	for _, tc := range []struct {
-		name string
-		path string
-	}{
-		{"Contents", filepath.Join(app, "Contents")},
-		{"executable", filepath.Join(app, "Contents", "MacOS", "ZCode")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := supervisor.OverrideInstall(tc.path)
-			if !ok {
-				t.Fatalf("%s override did not resolve", tc.name)
-			}
-			if got != want {
-				t.Fatalf("%s override = %+v, want %+v", tc.name, got, want)
-			}
-		})
-	}
-
-	t.Run("relative .app", func(t *testing.T) {
-		wd, err := os.Getwd()
-		if err != nil {
-			t.Fatalf("getwd: %v", err)
-		}
-		rel, err := filepath.Rel(wd, app)
-		if err != nil {
-			t.Fatalf("rel %s: %v", app, err)
-		}
-
-		got, ok := supervisor.OverrideInstall(rel)
-		if !ok || got != want {
-			t.Fatalf("relative app override = %+v ok=%v, want %+v", got, ok, want)
-		}
-	})
-
-	t.Run("symlinked .app", func(t *testing.T) {
-		link := filepath.Join(t.TempDir(), "ZCode-current.app")
-		if err := os.Symlink(app, link); err != nil {
-			t.Fatalf("symlink %s: %v", link, err)
-		}
-
-		got, ok := supervisor.OverrideInstall(link)
-		if !ok || got != want {
-			t.Fatalf("symlinked app override = %+v ok=%v, want %+v", got, ok, want)
-		}
-	})
-
-	t.Run("invalid app", func(t *testing.T) {
-		broken := filepath.Join(t.TempDir(), "Broken.app")
-		if err := os.MkdirAll(filepath.Join(broken, "Contents"), 0o750); err != nil {
-			t.Fatalf("mkdir broken app: %v", err)
-		}
-
-		if inst, ok := supervisor.OverrideInstall(broken); ok {
-			t.Fatalf("invalid .app override must be rejected: %+v", inst)
-		}
-	})
-}
-
 func TestMacAppOverrideProbeRow(t *testing.T) {
 	app := writeMacBundleFixture(t, filepath.Join(t.TempDir(), "ZCode.app"))
 
@@ -257,8 +195,8 @@ func TestMacAppOverrideProbeRow(t *testing.T) {
 	for _, seam := range macNoHitSeams() {
 		seam(&p)
 	}
-	p.Override = func() (supervisor.Install, bool) {
-		return supervisor.OverrideInstall(app)
+	p.Override = func() (supervisor.Install, string, bool) {
+		return supervisor.OverrideInstallContextReason(context.Background(), app)
 	}
 
 	_, probes, err := p.Discover(context.Background())
@@ -274,6 +212,89 @@ func TestMacAppOverrideProbeRow(t *testing.T) {
 		if !strings.Contains(row.Result, want) {
 			t.Fatalf("override row %q missing %q", row.Result, want)
 		}
+	}
+}
+
+// macDocumentedProbeNames is the Darwin fixed-row order: override, the mac-app
+// stage row, then the two builtin rows. mac-app-candidate rows are variable and
+// live between mac-app and builtin-runtime.
+func macDocumentedProbeNames() []string {
+	return []string{"override", fixtureMacAppLayout, "builtin-runtime", "builtin-bundled"}
+}
+
+// TestMacProbeOrder asserts the Darwin fixed-row order and the candidate-row
+// contiguity on a full Discover.
+func TestMacProbeOrder(t *testing.T) {
+	app := writeMacBundleFixture(t, filepath.Join(t.TempDir(), "ZCode.app"))
+
+	_, probes, err := discoverMacApps(t, []string{app})
+	if err != nil {
+		t.Fatalf("discover one valid bundle: %v", err)
+	}
+
+	fixed := make([]string, 0, len(macDocumentedProbeNames()))
+	candidates := make([]int, 0, 1)
+	macIdx, builtinIdx := -1, -1
+
+	for i, row := range probes {
+		if row.Name == "mac-app-candidate" {
+			candidates = append(candidates, i)
+
+			continue
+		}
+
+		fixed = append(fixed, row.Name)
+		switch row.Name {
+		case fixtureMacAppLayout:
+			macIdx = i
+		case "builtin-runtime":
+			builtinIdx = i
+		}
+	}
+
+	if !slices.Equal(fixed, macDocumentedProbeNames()) {
+		t.Fatalf("fixed rows = %v, want %v", fixed, macDocumentedProbeNames())
+	}
+	if len(candidates) != 1 || candidates[0] <= macIdx || candidates[0] >= builtinIdx {
+		t.Fatalf("candidate rows %v must be contiguous between mac-app (%d) and builtin-runtime (%d)",
+			candidates, macIdx, builtinIdx)
+	}
+}
+
+// TestMacAppInvalidOverrideIsTerminal pins the Darwin terminal-rejection arm:
+// an invalid explicit .app override fails discovery with its actionable reason
+// and the valid standard-location candidate is never substituted.
+func TestMacAppInvalidOverrideIsTerminal(t *testing.T) {
+	app := writeMacBundleFixture(t, filepath.Join(t.TempDir(), "ZCode.app"))
+	broken := filepath.Join(t.TempDir(), "Missing.app")
+	if err := os.MkdirAll(filepath.Join(broken, "Contents"), 0o750); err != nil {
+		t.Fatalf("mkdir broken app: %v", err)
+	}
+
+	p := supervisor.Probers{
+		Home:    t.TempDir(),
+		OptDir:  filepath.Join(t.TempDir(), "ZCode"),
+		MacApps: func() []string { return []string{app} },
+		Override: func() (supervisor.Install, string, bool) {
+			return supervisor.OverrideInstallContextReason(context.Background(), broken)
+		},
+	}
+
+	install, probes, err := p.Discover(context.Background())
+	if !errors.Is(err, supervisor.ErrNoInstall) {
+		t.Fatalf("discover with a rejected mac override err = %v, want ErrNoInstall", err)
+	}
+	if install != (supervisor.Install{}) {
+		t.Fatalf("the valid candidate must not replace the rejected override: %+v", install)
+	}
+
+	row, ok := macProbeRow(probes, "override")
+	if !ok || !strings.Contains(row.Result, "rejected override:") ||
+		!strings.Contains(row.Result, "Info.plist") {
+		t.Fatalf("override row = %+v, want the rejection reason naming Info.plist", row)
+	}
+	if candidates := macProbeRows(probes, "mac-app-candidate"); len(candidates) != 0 {
+		t.Fatalf("the mac stage must not run after a rejected override: %+v", candidates)
 	}
 }
 

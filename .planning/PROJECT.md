@@ -83,6 +83,11 @@ ACP-клиент может провести с ZCode полный ход end-to
   last-resort; `--app-server`/env принимает directory/binary/packed с неизменным
   flag-over-env приоритетом (MNT-01..06, DISC-01..04, VER-01..03; real-machine
   mount→session/create acceptance, 30/30 must-haves)
+- ✓ macOS Authentication (Phase 14, v0.24.0): api-key path untouched; the coding-plan
+  `enc:v2:os` credential decrypts through the login Keychain via a bounded
+  `/usr/bin/security` call; missing/locked/timeout failures are coded, actionable, and
+  never echo key material or raw stderr — MAUTH-01..03 (real-Keychain macOS CI +
+  human live-run UAT, 5/5 re-verified 2026-12-07)
 
 ### Active
 
@@ -186,6 +191,7 @@ mount→session/create прошёл), OMP print mode для текстовых �
 | Real-machine acceptance ограничен mount→session/create (D-14); live prompt на 4.0.0 — отдельный milestone; extraction proof аддитивный (pre-existing extracts разрешены и сохраняются) | Protocol drift 4.0.0 — отдельная работа; blanket «parent clean» дал бы ложный fail на хосте с 3.18.2 extract | ✓ Good — real run PASS 5.45s, 0 added entries, 1 pre-existing retained |
 | v0.24.0 is a platform port, not a feature expansion | The user explicitly ruled out new functionality; success means existing ACP behavior works on macOS | — Pending |
 | macOS target is universal arm64/amd64 | Go can produce both binaries; live E2E runs on the current Apple Silicon machine | — Pending |
+| Keychain probe: one shared locked-marker list; a locked lookup that raises an unlock prompt is bounded (5 s) and reported with the unlock hint; a real-`/usr/bin/security` test locks both locked/missing arms in macOS CI | A GUI prompt can block `security` indefinitely; the failure must never hang and must stay actionable (WR-04), and synthetic stderr fixtures alone cannot prove the real tool matches | ✓ Good — real temp-keychain CI on macOS arm64/amd64; Phase 14 re-verified 5/5 |
 
 ## Evolution
 
@@ -205,4 +211,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-25 after starting v0.24.0 macOS Support*
+*Last updated: 2026-12-07 after completing Phase 14 (macOS Authentication)*

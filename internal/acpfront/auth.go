@@ -621,6 +621,14 @@ func (f *Front) probeCreateSetModelReadback(ctx context.Context, watcher *hostsv
 	// reply lacking a session id still latches.
 	watcher.OfferCreateReply(res)
 
+	// The same reply is the advertised-model catalog the zero-session text
+	// arm resolves a level-strict account selection against. Record it even
+	// when a later probe step is skipped: the catalog is in the reply, not
+	// in the session or the poke.
+	if settings, ok := ParseSettings(res); ok {
+		f.recordAdvertisedModels(settings.Model.Available)
+	}
+
 	sid, err := createSessionID(res, "session/create (authenticate probe)")
 	if err != nil {
 		slog.Warn("acpfront: authenticate probe reply carried no session id (poke and close skipped)", "err", err)
@@ -719,7 +727,11 @@ func (f *Front) probePokeSetModel(ctx context.Context, sid string, res json.RawM
 // sessions' catalog fix): the client's command/model catalog probes spawn
 // fresh wrapper processes that never receive the card's explicit
 // authenticate — without this, every probe session's model option carries
-// only the builtin scope and shrinks the picker on each probe. The api-key
+// only the builtin scope and shrinks the picker on each probe. A restored
+// chat is another such fresh process: the client restores it after a Stop or
+// a restart and authenticates only after an auth-required error, which this
+// wrapper never answers, so session/resume runs the chain before the backend
+// call, as session/new does before the create. The api-key
 // binding goes first (no mint, purely local); the coding-plan chain
 // (the keyring + the entitlement gate + the PAT mint + the read-back)
 // follows. Best-effort by contract: an error logs and leaves the session

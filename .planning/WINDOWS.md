@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 21
+open_count: 24
 waived_count: 0
-fixed_count: 8
-total_count: 29
-last_updated: 2026-11-25T18:29:45.586Z
+fixed_count: 9
+total_count: 33
+last_updated: 2026-11-28T14:52:42.853Z
 ---
 
 # Broken Windows Ledger
@@ -44,6 +44,10 @@ last_updated: 2026-11-25T18:29:45.586Z
 | 27 | 11 | deviation | .goreleaser.yaml | 35 | Rule 1: GoReleaser 2.20.2 archives.files adds extra filesystem members rather than selecting binaries; a non-matching sentinel glob suppresses default docs while archive ids select only zcode-acp. | fixed |  | 2026-11-25T14:07:16.281Z | 2026-11-25T14:07:16.593Z |
 | 28 | 11 | unrun-verify | .github/workflows/release.yml | 34 | Release-specific mise exec commands were not run locally because mise.toml is untrusted; exact absolute GoReleaser 2.20.2 snapshot, verifier fixtures, version comparisons, and frozen-module gates passed. | open |  | 2026-11-25T14:07:16.778Z |  |
 | 29 | 11 | unrun-verify | .github/workflows/release.yml | 16 | Hosted workflow_dispatch snapshot observation remains pending a branch push: confirm read-only rights, bounded module hydration, offline checksum/tidy, three archives plus checksums, verifier success, and publish-job skip; no tag was pushed. | open |  | 2026-11-25T14:07:16.961Z |  |
+| 30 | 261128-cwv | unrun-verify | internal/acpport/userinput.go |  | Live Orca check not run by the executor (batch rule: no live model calls, no Orca restart or reinstall). Verified by source and tests only: Orca v1.4.280 pairs a listed other choice with a qN_other text companion and the bridge emits that shape (49e68cc). Unchecked: with a rebuilt zcode-acp installed where Orca launches it from, an AskUserQuestion shows the Other entry with a Type your answer box and a typed answer reaches the agent. | open |  | 2026-11-28T11:39:31.264Z |  |
+| 31 | 261128-cwv | deviation | internal/acpport/userinput_internal_test.go |  | Plan-checker warning must_haves_derivation: the non-ordinary-ask skip guard (a missing qN stays unanswered for plan approval and MCP elicitation) had no planned test. Coordinator-documented deviation: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks added in cadec7a, passing at RED and after GREEN (261128-cwv-task2-red-verbose.txt); an omitted guard is caught by that test alone (mutation check). The executor also added two rows to it (a pick beside typed text for MCP elicitation, single and multi-select) and companion-property checks in assertSingleSelect and assertMultiSelect. | fixed |  | 2026-11-28T11:39:46.370Z | 2026-11-28T11:39:46.731Z |
+| 32 | 261128-cwx | unrun-verify | internal/acpport/agent.go |  | Live Orca check not run by the executor (batch rule: no Orca restart, no bridge replacement). Verified on the fake wire, in the client's source and in the installed bundle only: a successful session/resume emits exactly one available_commands_update addressed to the resumed id (cdbad2e). Unchecked: with the rebuilt zcode-acp installed where Orca launches it from, reopening an existing chat lists the slash commands in the composer without waiting on a discovery scan. | open |  | 2026-11-28T13:43:34.549Z |  |
+| 33 | 261128-cwy | unrun-verify | internal/acpfront/lifecycle.go |  | Live Orca check not run by the executor (batch rule: no Orca restart, no bridge replacement). Verified on the fake wire, in the client's source and in the installed bundle only: a fresh wrapper process runs the silent authenticate chain before the backend session/resume (6aeda3f). Unchecked: with the rebuilt zcode-acp installed where Orca launches it from, a follow-up prompt in a chat on an account model runs after a Stop or an Orca restart (inferred, claims C8 and C9). Open gap, not claimed by this item: the personal-provider chat 9fb0489d (OpenCodeGo/deepseek-v4.1-flash), claim C10. | open |  | 2026-11-28T14:52:42.853Z |  |
 
 ````json
 [
@@ -421,6 +425,58 @@ last_updated: 2026-11-25T18:29:45.586Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-25T14:07:16.961Z",
+    "resolved_at": null,
+    "milestone": "v0.24.0"
+  },
+  {
+    "id": 30,
+    "kind": "unrun-verify",
+    "phase": "261128-cwv",
+    "file": "internal/acpport/userinput.go",
+    "line": null,
+    "description": "Live Orca check not run by the executor (batch rule: no live model calls, no Orca restart or reinstall). Verified by source and tests only: Orca v1.4.280 pairs a listed other choice with a qN_other text companion and the bridge emits that shape (49e68cc). Unchecked: with a rebuilt zcode-acp installed where Orca launches it from, an AskUserQuestion shows the Other entry with a Type your answer box and a typed answer reaches the agent.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-28T11:39:31.264Z",
+    "resolved_at": null,
+    "milestone": "v0.24.0"
+  },
+  {
+    "id": 31,
+    "kind": "deviation",
+    "phase": "261128-cwv",
+    "file": "internal/acpport/userinput_internal_test.go",
+    "line": null,
+    "description": "Plan-checker warning must_haves_derivation: the non-ordinary-ask skip guard (a missing qN stays unanswered for plan approval and MCP elicitation) had no planned test. Coordinator-documented deviation: TestMapElicitationOutcomeTypedTextIgnoredOutsideOrdinaryAsks added in cadec7a, passing at RED and after GREEN (261128-cwv-task2-red-verbose.txt); an omitted guard is caught by that test alone (mutation check). The executor also added two rows to it (a pick beside typed text for MCP elicitation, single and multi-select) and companion-property checks in assertSingleSelect and assertMultiSelect.",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-11-28T11:39:46.370Z",
+    "resolved_at": "2026-11-28T11:39:46.731Z",
+    "milestone": "v0.24.0"
+  },
+  {
+    "id": 32,
+    "kind": "unrun-verify",
+    "phase": "261128-cwx",
+    "file": "internal/acpport/agent.go",
+    "line": null,
+    "description": "Live Orca check not run by the executor (batch rule: no Orca restart, no bridge replacement). Verified on the fake wire, in the client's source and in the installed bundle only: a successful session/resume emits exactly one available_commands_update addressed to the resumed id (cdbad2e). Unchecked: with the rebuilt zcode-acp installed where Orca launches it from, reopening an existing chat lists the slash commands in the composer without waiting on a discovery scan.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-28T13:43:34.549Z",
+    "resolved_at": null,
+    "milestone": "v0.24.0"
+  },
+  {
+    "id": 33,
+    "kind": "unrun-verify",
+    "phase": "261128-cwy",
+    "file": "internal/acpfront/lifecycle.go",
+    "line": null,
+    "description": "Live Orca check not run by the executor (batch rule: no Orca restart, no bridge replacement). Verified on the fake wire, in the client's source and in the installed bundle only: a fresh wrapper process runs the silent authenticate chain before the backend session/resume (6aeda3f). Unchecked: with the rebuilt zcode-acp installed where Orca launches it from, a follow-up prompt in a chat on an account model runs after a Stop or an Orca restart (inferred, claims C8 and C9). Open gap, not claimed by this item: the personal-provider chat 9fb0489d (OpenCodeGo/deepseek-v4.1-flash), claim C10.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-28T14:52:42.853Z",
     "resolved_at": null,
     "milestone": "v0.24.0"
   }

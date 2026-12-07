@@ -51,6 +51,11 @@ const (
 	fixturePathValue = "/fixture-bin:/usr/bin:/bin"
 	fixtureHomeValue = "/home/fixture"
 
+	// fixtureSpawnMacAppLayout is the bundle layout the Darwin launcher
+	// choice keys on. It lives here, not in the darwin-only discovery test,
+	// so this file stays compilable on every non-Windows host.
+	fixtureSpawnMacAppLayout = "mac-app"
+
 	// ignoredParentVar rides in the hostile input and must never cross.
 	ignoredParentVar = "IGNORED_PARENT_VAR=must-not-cross"
 
@@ -329,7 +334,7 @@ func TestSpawnArgvForInstallMacApp(t *testing.T) {
 		Root:       "/Applications/ZCode.app",
 		Binary:     "/Applications/ZCode.app/Contents/MacOS/ZCode",
 		Entrypoint: "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs",
-		Layout:     "mac-app",
+		Layout:     fixtureSpawnMacAppLayout,
 	}
 	env := []string{"PATH=" + binDir}
 

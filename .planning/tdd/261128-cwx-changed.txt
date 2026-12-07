@@ -1,0 +1,9 @@
+.planning/tdd/261128-cwx-base.txt
+.planning/tdd/261128-cwx-task1-red.json
+.planning/tdd/261128-cwx-task1-red.txt
+.planning/tdd/261128-cwx-task2-green.txt
+README.md
+docs/protocol/acp-client-dialect.md
+internal/acpfront/catalog_resume_test.go
+internal/acpport/agent.go
+internal/acpport/types.go

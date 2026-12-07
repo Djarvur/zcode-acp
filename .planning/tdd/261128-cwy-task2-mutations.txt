@@ -1,0 +1,40 @@
+# 261128-cwy Task 2 mutation checks (recorded on the Task 2 working tree, before its commit)
+# Each block moves the single production call of resumeSessionLocked (internal/acpfront/lifecycle.go) to a wrong placement,
+# runs the refusal lock, and captures the unmodified console output. After both blocks the file was restored to its intended
+# content: the same single call after all three gates (sha256 of the restored lifecycle.go is recorded at the end).
+# The intended placement itself is the GREEN evidence in 261128-cwy-task2-green.txt.
+
+# [1] MUTATION-1: the call placed BEFORE every gate (first statement of resumeSessionLocked)
+# command: go test -race -count=1 -run '^TestResumeRefusalsStartNoSilentAuth$' -v ./internal/acpfront
+# exit: 1
+=== RUN   TestResumeRefusalsStartNoSilentAuth
+2026/11/28 17:05:16 WARN acpfront: silent coding-plan authenticate failed (proceeding unauthenticated) err="authenticate: keyring unavailable: context deadline exceeded"
+2026/11/28 17:05:16 WARN acpfront: silent coding-plan authenticate failed (proceeding unauthenticated) err="authenticate: keyring unavailable: context deadline exceeded"
+    resumeauth_test.go:541: an empty-id or relative-cwd refusal started the silent authenticate chain: 2 keyring probe call(s), want 0
+2026/11/28 17:05:16 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:05:16 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:05:16 INFO connection closed cause="io: read/write on closed pipe"
+--- FAIL: TestResumeRefusalsStartNoSilentAuth (0.03s)
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpfront	0.059s
+FAIL
+
+# [2] MUTATION-2: the call placed after the cwd gate but BEFORE the closing gate alone
+# command: go test -race -count=1 -run '^TestResumeRefusalsStartNoSilentAuth$' -v ./internal/acpfront
+# exit: 1
+=== RUN   TestResumeRefusalsStartNoSilentAuth
+2026/11/28 17:05:33 WARN acpfront: silent coding-plan authenticate failed (proceeding unauthenticated) err="authenticate: keyring unavailable: context deadline exceeded"
+2026/11/28 17:05:33 INFO acpfront: session resumed session=sess_cpc1
+2026/11/28 17:05:33 WARN acpfront: silent coding-plan authenticate failed (proceeding unauthenticated) err="authenticate: keyring unavailable: context deadline exceeded"
+2026/11/28 17:05:33 INFO acpfront: session closed session=sess_cpc1
+    resumeauth_test.go:552: a resume refused while closing started the silent authenticate chain: 2 keyring probe call(s) after the refusals, want 1
+2026/11/28 17:05:33 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 17:05:33 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 17:05:33 INFO connection closed cause="io: read/write on closed pipe"
+--- FAIL: TestResumeRefusalsStartNoSilentAuth (0.62s)
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpfront	0.634s
+FAIL
+
+# Restoration: after block [2] the call was put back after all three gates and the marker removed.
+# sha256 of the restored internal/acpfront/lifecycle.go (identical to the content before the first mutation): 3f1a0f47272a17d41199305f1abe1fbb2e9734fe6f5d58879a5101028a55110d

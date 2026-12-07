@@ -327,6 +327,14 @@ type Machine struct {
 	orphanWaiting bool
 	orphanClear   chan struct{}
 
+	// humanAsks is the set of requestIds whose human asks — pending
+	// interaction/requestUserInput dialogs — currently hold this session's
+	// turn out of the watchdog and the quiet fallback (quick task
+	// 261128-sux), guarded by mu. Notes recorded while no turn runs are
+	// kept for the next turn; finishTurn clears the set, so a stale form
+	// can never hold a later turn.
+	humanAsks map[string]struct{}
+
 	startProven bool
 	quietVetoes int
 	resolved    bool
@@ -640,6 +648,42 @@ func (m *Machine) ObserveEnvelope(env zcode.Envelope) {
 	}
 }
 
+// NoteHumanWait records one human-ask wait transition for this session's
+// turn — the observer the Responder calls around each primary
+// interaction/requestUserInput dispatch (wireResponder passes
+// front.NoteHumanWait). With waiting true the ask's requestId joins the
+// hold set; with waiting false it leaves, and a deletion that empties the
+// set hands the turn a fresh progress budget (lastProgress moves to now,
+// the quiet-veto count restarts, and the stall loop is poked), because a
+// turn blocked on a person is neither a silent provider for the no-progress
+// watchdog nor a finished turn for the quiet-window fallback. Notes
+// recorded while no turn runs are kept for the next turn; the set is
+// cleared when a turn ends, so a stale form can never hold a later turn.
+// The machine mutex is the only lock taken here, never while another is
+// held; a session the front holds no machine for never reaches this method.
+func (m *Machine) NoteHumanWait(requestID string, waiting bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if waiting {
+		if m.humanAsks == nil {
+			m.humanAsks = make(map[string]struct{})
+		}
+
+		m.humanAsks[requestID] = struct{}{}
+
+		return
+	}
+
+	delete(m.humanAsks, requestID)
+
+	if len(m.humanAsks) == 0 {
+		m.lastProgress = time.Now()
+		m.quietVetoes = 0
+		m.pokeStallLocked()
+	}
+}
+
 // startStallWatchdog starts the no-progress watchdog goroutine on a derived
 // context and returns the join function: cancelling the derived context
 // unblocks the loop and the join waits until it exits, so Run never returns
@@ -905,6 +949,7 @@ func (m *Machine) finishTurn() {
 	}
 
 	m.state = stateDone
+	m.humanAsks = nil
 }
 
 // onWatcherObservation funnels watcher deliveries into the one observe
@@ -931,6 +976,16 @@ func (m *Machine) onWatcherObservation(obs Observation) {
 		if m.state == stateCancelling {
 			m.resolveLocked(Resolution{Reason: StopCancelled, Signal: SignalCancel, At: time.Now()})
 
+			return
+		}
+
+		// A turn blocked on a person is not a finished turn (quick task
+		// 261128-sux): while one of the session's human asks is pending, the
+		// settle neither resolves nor spends a veto — a person's thinking
+		// time is not the turn's silence. The settle that follows the LAST
+		// ask's end (NoteHumanWait emptied the set and restarted the veto
+		// budget) is the completion the fallback then owes.
+		if len(m.humanAsks) > 0 {
 			return
 		}
 
@@ -1170,11 +1225,14 @@ func stallTimerStop(t *time.Timer) {
 }
 
 // stallRemainingLocked is the time left before the active budget expires
-// (non-positive when the budget is already spent).
+// (non-positive when the budget is already spent). While a human ask is
+// pending the FULL budget is returned: a turn waiting on a person is not a
+// silent turn, and NoteHumanWait's fresh budget after the last ask ends is
+// what puts the deadline back on the clock (quick task 261128-sux).
 func (m *Machine) stallRemainingLocked(now time.Time) time.Duration {
 	budget := m.stallBudgetLocked()
 
-	if m.lastProgress.IsZero() {
+	if len(m.humanAsks) > 0 || m.lastProgress.IsZero() {
 		return budget
 	}
 

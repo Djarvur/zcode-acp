@@ -60,7 +60,11 @@ const closeTurnWait = 10 * time.Second
 // the reply's settings snapshot is recorded for the same id (WR-01,
 // 07-REVIEW — the D-10 source the picker and the /model slash validate
 // against, since the resume leg carries no setModel follow-up that would
-// re-record it).
+// re-record it). Like session/new before its create, the resume runs the
+// silent authenticate chain before the backend resume: a restored chat
+// reaches a fresh wrapper process that has authenticated nothing yet. The
+// chain starts only once the three refusals are past, and a failed chain
+// logs and leaves the session to resume unauthenticated.
 // A resume racing a close is rejected coded-clean at entry and re-checked
 // inside the registerIfOpen section — the re-check and the Register are ONE
 // closingMu-guarded critical section (plan 07-01 WR-05, hardening the
@@ -98,6 +102,12 @@ func (f *Front) resumeSessionLocked(ctx context.Context, sessionID, cwd string) 
 	if f.isClosing(sessionID) {
 		return "", acpport.NewInvalidRequest("session/resume: %s: the session is closing or closed", sessionID)
 	}
+
+	// A restored chat reaches a fresh wrapper process: a client Stop ends the agent process and a restart
+	// evicts it. The client authenticates only after an auth-required error, so, like session/new before its
+	// create, the resume runs the silent chain before the backend call whose reply is the session's recorded
+	// snapshot. The call sits after all three gates on purpose: a refused resume must keep touching nothing.
+	f.ensureSilentAuth(ctx)
 
 	res, err := f.conn.Call(ctx, zcode.MethodSessionResume, map[string]any{
 		wireKeySessionID: sessionID,

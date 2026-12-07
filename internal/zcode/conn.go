@@ -384,7 +384,11 @@ func (c *Conn) routeRequest(ctx context.Context, env Envelope) {
 // defaults (EXP-WORKSPACEKEY-01.jsonl:9 shape, proven live) inside the
 // method's D-05 deadline; the governing deadline is recorded on the router
 // event so the policy is observable. Phase 5 replaces the static defaults
-// with real preference computation under the same bound.
+// with real preference computation under the same bound. The answer is
+// byte-identical to the Responder's (interact.answerRuntimePreferences) —
+// including askUserQuestionAutoResolutionEnabled false, which switches the
+// backend's five-minute ask auto-continue off, so one fixture can lock
+// both host tiers.
 func (c *Conn) answerRuntimePreferences(ctx context.Context, env Envelope) {
 	deadline := c.deadlineFor(env.Method)
 
@@ -405,8 +409,9 @@ func (c *Conn) answerRuntimePreferences(ctx context.Context, env Envelope) {
 	}
 
 	c.replyRequest(env.ID, map[string]any{
-		"nativeSearchEnhancementsEnabled": false,
-		"memoryEnabled":                   false,
+		"askUserQuestionAutoResolutionEnabled": false,
+		"memoryEnabled":                        false,
+		"nativeSearchEnhancementsEnabled":      false,
 	}, nil)
 
 	c.recordRouterEvent(RouterEvent{

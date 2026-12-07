@@ -1,0 +1,82 @@
+=== RUN   TestRuntimePreferencesAnswerDisablesAskAutoContinue
+2026/11/28 23:01:26 INFO acpfront: session opened session=sess_ask1
+2026/11/28 23:01:26 INFO interact: requestUserInput answered method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-2
+2026/11/28 23:01:31 WARN acpfront: no-delta reconcile window closed without the stored text; replying empty session=sess_ask1
+2026/11/28 23:01:31 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestRuntimePreferencesAnswerDisablesAskAutoContinue (4.08s)
+2026/11/28 23:01:31 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 23:01:31 INFO connection closed cause="io: read/write on closed pipe"
+=== RUN   TestLateAnswerToQuestionReachesBackend
+2026/11/28 23:01:31 INFO acpfront: session opened session=sess_ask1
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-3
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-4
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-5
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-6
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-7
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-8
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-9
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-10
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-11
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-12
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-13
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-14
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-15
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-16
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-17
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-18
+2026/11/28 23:01:31 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-19
+2026/11/28 23:01:31 INFO interact: requestUserInput answered method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-2
+2026/11/28 23:01:35 WARN acpfront: no-delta reconcile window closed without the stored text; replying empty session=sess_ask1
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-15
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-5
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-9
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-7
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-11
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-6
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-19
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-17
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-16
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-4
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-14
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-12
+2026/11/28 23:01:36 WARN zcode: read loop ended err="io: read/write on closed pipe"
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-8
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-13
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-18
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-10
+2026/11/28 23:01:36 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-3
+--- PASS: TestLateAnswerToQuestionReachesBackend (5.90s)
+2026/11/28 23:01:36 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 23:01:36 INFO connection closed cause="io: read/write on closed pipe"
+PASS
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	10.995s
+EXIT_COMPOSED=0
+=== RUN   TestAskAutoContinueModelArmsWhenHostLeavesPreferenceUnset
+2026/11/28 23:01:39 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestAskAutoContinueModelArmsWhenHostLeavesPreferenceUnset (0.43s)
+=== RUN   TestAskAutoContinueModelStaysOffWhenHostDisablesIt
+2026/11/28 23:01:40 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestAskAutoContinueModelStaysOffWhenHostDisablesIt (0.61s)
+=== RUN   TestAskAutoResolutionMsValidation
+=== RUN   TestAskAutoResolutionMsValidation/wrong_method
+=== RUN   TestAskAutoResolutionMsValidation/non_positive
+=== RUN   TestAskAutoResolutionMsValidation/discriminated_ask
+--- PASS: TestAskAutoResolutionMsValidation (0.01s)
+    --- PASS: TestAskAutoResolutionMsValidation/wrong_method (0.00s)
+    --- PASS: TestAskAutoResolutionMsValidation/non_positive (0.00s)
+    --- PASS: TestAskAutoResolutionMsValidation/discriminated_ask (0.00s)
+PASS
+ok  	github.com/Djarvur/zcode-acp/internal/zcode/fake	2.065s
+EXIT_FAKE=0
+ok  	github.com/Djarvur/zcode-acp/internal/zcode/fake	25.588s
+ok  	github.com/Djarvur/zcode-acp/internal/zcode	3.290s
+ok  	github.com/Djarvur/zcode-acp/internal/interact	2.528s
+EXIT_SUITES3=0
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	136.138s
+EXIT_ACPIFRONT=0
+EXIT_DOCS=0
+EXIT_BUILD=0
+EXIT_VET=0
+level=warning msg="The linter 'exhaustruct' is deprecated (since v2.13.0) due to: new major version. Replaced by exhaustruct_v5."
+0 issues.
+EXIT_LINT=0

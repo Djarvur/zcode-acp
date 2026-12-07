@@ -179,7 +179,10 @@ On macOS the Keychain arms are:
 missing)`, `keychain probe: no ZCode desktop credential found in the macOS
 Keychain (log in to the ZCode desktop and retry)`, `keychain probe: the macOS
 Keychain is locked or cannot prompt (unlock the login keychain and retry)`, and
-`keychain probe: keychain lookup did not answer within its bound`. The first
+`keychain probe: keychain lookup did not answer within its bound (the Keychain
+may be locked or waiting for an unlock prompt; unlock the login keychain and
+retry)`. A locked Keychain that raises an unlock prompt is therefore bounded at
+5 seconds and reported with the same unlock hint, never a hang. The first
 successful read may require a one-time macOS "allow access" dialog; approve it
 while the login Keychain is unlocked.
 
@@ -272,6 +275,9 @@ mechanism, per auth path — nothing else to configure.
 `sessionCapabilities.resume`. This wrapper advertises `sessionCapabilities.options:{}`
 and `sessionCapabilities.resume:{}`, but not `loadSession`, so Orca resumes the
 existing backend session with the same session id and the wrapper re-subscribes.
+A restored chat runs in a fresh wrapper process, because Orca ends the agent process
+on Stop and evicts it on restart, so the wrapper silently authenticates before the
+backend resume exactly as it does before a new session.
 Restoration creates no replacement session, performs no model rebind, and replays
 no history; `session/load` and history import remain unsupported.
 
@@ -375,7 +381,9 @@ whole gsd-* set with their argument hints), every skill
 (`~/.zcode/skills/**/SKILL.md`, the `~/.agents/skills` compat root, and the
 installed plugin caches — name/description from the SKILL.md frontmatter),
 and the built-in `/model`. The catalog rides one `available_commands_update`
-per session (the client's own discovery scan consumes it — nothing to
+per session open — after every `session/new` and every `session/resume`, so
+a chat the client restores gets its list too (the client's running chat
+consumes the frame, and so does its own discovery scan — nothing to
 configure); workspace-level command/skill dirs (`<cwd>/.zcode[/agents]`)
 join per session when present. Picking an entry sends its `/name` as the
 prompt text — exactly the form the runtime already executes.
@@ -383,10 +391,15 @@ prompt text — exactly the form the runtime already executes.
 ### 6. Ask-the-user dialogs
 
 Workflow questions (an AskUserQuestion-style ask) render as a form dialog in the
-chat: the question, the labeled options with their descriptions, and Skip. Your
-answer feeds the workflow (`content.answers` keyed by the question text); declining
-or skipping resolves the ask as declined. No configuration — the bridge is always on
-when the client declares form elicitation support.
+chat: the question, the labeled options with their descriptions, an automatic
+Other choice with a free-text field, and Skip. Your answer — a picked option or
+the text typed for Other — feeds the workflow (`content.answers` keyed by the
+question text); declining or skipping resolves the ask as declined. The dialog
+waits for you, because the bridge switches off ZCode's five-minute
+auto-continue for questions, so an answer given later still reaches the agent;
+nothing continues on your behalf, and the client's Stop still cancels the turn.
+No configuration — the bridge is always on when the client declares form elicitation
+support.
 
 ### 7. Client-set environment
 

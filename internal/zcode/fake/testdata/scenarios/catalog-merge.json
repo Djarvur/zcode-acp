@@ -99,6 +99,7 @@
       "timeout_ms": 15000,
       "expect_answer": {
        "result": {
+        "askUserQuestionAutoResolutionEnabled": false,
         "nativeSearchEnhancementsEnabled": false,
         "memoryEnabled": false
        }

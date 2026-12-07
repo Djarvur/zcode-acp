@@ -28,7 +28,9 @@ var (
 		"keychain probe: the macOS Keychain is locked or cannot prompt " +
 			"(unlock the login keychain and retry)")
 	ErrKeychainLookupTimeout = errors.New(
-		"keychain probe: keychain lookup did not answer within its bound")
+		"keychain probe: keychain lookup did not answer within its bound " +
+			"(the Keychain may be locked or waiting for an unlock prompt; " +
+			"unlock the login keychain and retry)")
 )
 
 // KeyringProbeTimeout bounds the Keychain lookup subprocess.
@@ -70,23 +72,31 @@ func WithKeyringProbeTimeout(d time.Duration) KeyringProbeOption {
 	return func(p *keyringProber) { p.timeout = d }
 }
 
+// keychainLockedMarkers are the coarse stderr markers /usr/bin/security emits
+// when a locked Keychain cannot prompt. They are the production classifier's
+// entire locked signal, so the real-Keychain test in
+// keyringprobe_real_internal_test.go must assert against this same list.
+func keychainLockedMarkers() []string {
+	return []string{
+		"User interaction is not allowed",
+		"passphrase you entered is not correct",
+		"could not be unlocked",
+		"keychain is locked",
+	}
+}
+
 // NewKeychainProber returns the macOS probe over /usr/bin/security and the
 // desktop credentials path.
 func NewKeychainProber(bin, credentialsPath string, env []string,
 	opts ...KeyringProbeOption,
 ) KeyringProber {
 	p := &keyringProber{
-		bin:      bin,
-		loader:   NewSecurityKeyLoader(bin, credentialsPath, env),
-		lookPath: exec.LookPath,
-		exec:     defaultKeyringProbeExec,
-		timeout:  KeyringProbeTimeout,
-		lockedMarkers: []string{
-			"User interaction is not allowed",
-			"passphrase you entered is not correct",
-			"could not be unlocked",
-			"keychain is locked",
-		},
+		bin:           bin,
+		loader:        NewSecurityKeyLoader(bin, credentialsPath, env),
+		lookPath:      exec.LookPath,
+		exec:          defaultKeyringProbeExec,
+		timeout:       KeyringProbeTimeout,
+		lockedMarkers: keychainLockedMarkers(),
 	}
 
 	for _, opt := range opts {

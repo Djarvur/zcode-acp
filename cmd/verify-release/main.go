@@ -372,12 +372,16 @@ func verifyArchive(archive string, spec archiveSpec, stage string, out io.Writer
 	if !architectureMatches(spec, arch) {
 		return failf("%s has unexpected architecture set: %s", spec.label, arch)
 	}
-	if err := verifyVersionStamp(binaryPath); err != nil {
+	releaseVersion, err := archiveReleaseVersion(archive, spec)
+	if err != nil {
+		return err
+	}
+	if err := verifyVersionStamp(binaryPath, releaseVersion); err != nil {
 		return err
 	}
 
 	_, _ = fmt.Fprintf(out, "PASS %s: SHA-256, one regular %s, %s, version stamp %s\n",
-		spec.label, spec.member, architectureDescription(spec, arch), versionStampPrefix)
+		spec.label, spec.member, architectureDescription(spec, arch), versionStampPrefix+releaseVersion)
 
 	return nil
 }
@@ -441,14 +445,35 @@ func architectureMatches(spec archiveSpec, output string) bool {
 	return true
 }
 
-func verifyVersionStamp(binary string) error {
+// archiveReleaseVersion extracts the GoReleaser release version from an
+// archive basename of the form zcode-acp_<version>_<label><extension>. That
+// version is the same .Version value the build's -X ldflags embed, so the
+// stamp check can require the exact value instead of accepting the source
+// default (which every plain go build already carries).
+func archiveReleaseVersion(archive string, spec archiveSpec) (string, error) {
+	base := filepath.Base(archive)
+	prefix := "zcode-acp_"
+	suffix := "_" + spec.label + spec.extension
+	if !strings.HasPrefix(base, prefix) || !strings.HasSuffix(base, suffix) {
+		return "", failf("%s archive name is not %s<version>%s: %s", spec.label, prefix, suffix, base)
+	}
+	version := strings.TrimSuffix(strings.TrimPrefix(base, prefix), suffix)
+	if version == "" {
+		return "", failf("%s archive name carries no release version: %s", spec.label, base)
+	}
+
+	return version, nil
+}
+
+func verifyVersionStamp(binary, releaseVersion string) error {
 	//nolint:gosec // binary is an extracted archive member under private staging.
 	data, err := os.ReadFile(binary)
 	if err != nil {
 		return fmt.Errorf("%w: read extracted binary: %w", errVerify, err)
 	}
-	if !bytes.Contains(data, []byte(versionStampPrefix)) {
-		return failf("binary does not carry the %s version stamp", versionStampPrefix)
+	want := versionStampPrefix + releaseVersion
+	if !bytes.Contains(data, []byte(want)) {
+		return failf("binary does not carry the %s version stamp", want)
 	}
 
 	return nil

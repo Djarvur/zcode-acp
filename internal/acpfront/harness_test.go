@@ -147,18 +147,34 @@ type PermissionScript struct {
 	Gate             <-chan struct{}
 }
 
+// ElicitationScript configures the outcome every elicitation/create gets
+// answered with (quick task 261128-sux — the ask-the-user counterparty): the
+// scripted response, an optional hold before answering (the late-answer
+// arm's answer-after-the-window shape), and an optional gate the test closes
+// to release the answer at a chosen moment. The Delay and Gate holds both
+// honor the request context. A zero script keeps returning a zero response,
+// so no existing test changes meaning.
+type ElicitationScript struct {
+	Response acp.CreateElicitationResponse
+	Delay    time.Duration
+	Gate     <-chan struct{}
+}
+
 // RecordingClient implements the SDK's Client interface for tests:
 // SessionUpdate collects (sessionId, update) pairs under a mutex (drained
 // by assertions); RequestPermission records every received ask and answers
 // the scripted outcome (plan 05-02 — the TOOL-02 client counterparty);
-// every other client-side request/notification callback is a no-op
-// returning zero values — Phase 5 bridges no further client surfaces
-// (elicitation/fs/terminal stay Phases 6+).
+// CreateElicitation records every received ask and answers the scripted
+// elicitation outcome (quick task 261128-sux); every other client-side
+// request/notification callback is a no-op returning zero values — no
+// further client surfaces are bridged by tests (fs/terminal stay unwired).
 type RecordingClient struct {
-	mu         sync.Mutex
-	updates    []ACPUpdate
-	permScript PermissionScript
-	permAsks   []acp.RequestPermissionRequest
+	mu           sync.Mutex
+	updates      []ACPUpdate
+	permScript   PermissionScript
+	permAsks     []acp.RequestPermissionRequest
+	elicitScript ElicitationScript
+	elicitAsks   []acp.CreateElicitationRequest
 }
 
 // SetPermissionScript installs the scripted request_permission outcome.
@@ -167,6 +183,26 @@ func (c *RecordingClient) SetPermissionScript(script PermissionScript) {
 	defer c.mu.Unlock()
 
 	c.permScript = script
+}
+
+// SetElicitationScript installs the scripted elicitation/create outcome.
+func (c *RecordingClient) SetElicitationScript(script ElicitationScript) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.elicitScript = script
+}
+
+// ElicitationAsks snapshots every received elicitation/create ask in
+// arrival order.
+func (c *RecordingClient) ElicitationAsks() []acp.CreateElicitationRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	asks := make([]acp.CreateElicitationRequest, len(c.elicitAsks))
+	copy(asks, c.elicitAsks)
+
+	return asks
 }
 
 // PermissionAsks snapshots every received session/request_permission in
@@ -216,17 +252,44 @@ func (c *RecordingClient) DrainUpdates() []ACPUpdate {
 	return updates
 }
 
-// CompleteElicitation is a no-op (elicitation completes are Phase 5+).
+// CompleteElicitation is a no-op (elicitation completes carry no state the
+// tests read).
 func (c *RecordingClient) CompleteElicitation(ctx context.Context, params acp.CompleteElicitationNotification) error {
 	return nil
 }
 
-// CreateElicitation is a no-op (elicitation is Phase 5+).
+// CreateElicitation records the received ask and answers the scripted
+// outcome exactly as RequestPermission does: a positive Delay arms a timer,
+// a non-nil Gate blocks, the request context ends the hold with its error,
+// and otherwise the scripted Response is returned. A zero script keeps
+// returning a zero response, so no existing test changes meaning.
 func (c *RecordingClient) CreateElicitation(
 	ctx context.Context,
 	params acp.CreateElicitationRequest,
 ) (acp.CreateElicitationResponse, error) {
-	return acp.CreateElicitationResponse{}, nil
+	c.mu.Lock()
+	c.elicitAsks = append(c.elicitAsks, params)
+	script := c.elicitScript
+	c.mu.Unlock()
+
+	if script.Delay > 0 || script.Gate != nil {
+		// Nil-channel hold semantics: a zero Delay arms no timer (nil fires
+		// never), an absent gate blocks forever — the answer releases on
+		// whichever source fires first, or on the request context dying.
+		var timer <-chan time.Time
+		if script.Delay > 0 {
+			timer = time.After(script.Delay)
+		}
+
+		select {
+		case <-timer:
+		case <-script.Gate:
+		case <-ctx.Done():
+			return acp.CreateElicitationResponse{}, ctx.Err()
+		}
+	}
+
+	return script.Response, nil
 }
 
 // ReadTextFile is a no-op (fs surfaces are never advertised).
@@ -370,9 +433,22 @@ type FrontHarness struct {
 	conn      *zcode.Conn
 	serveDone <-chan fakeServeResult
 
+	// agentConn is the agent-side SDK connection ComposeFront built; the
+	// user-input asker is built over it after composition and before the
+	// first frame (AgentConn), the way run wires wireResponder's asker over
+	// its own agent-side connection.
+	agentConn *acp.AgentSideConnection
+
 	closeServe sync.Once
 	served     fakeServeResult
 	serveErr   error
+}
+
+// AgentConn returns the agent-side SDK connection the loop was composed
+// over; the user-input asker is built over it after composition and before
+// the first frame.
+func (h *FrontHarness) AgentConn() *acp.AgentSideConnection {
+	return h.agentConn
 }
 
 // ExchangeCtx returns the bounded context one composed exchange runs on.
@@ -464,7 +540,8 @@ func ComposeFront(t *testing.T, sc *fake.Scenario, newAgent func(conn *zcode.Con
 
 	agent := newAgent(h.conn)
 
-	acpport.NewAgentSideConnection(agent, agentToClientW, clientToAgentR)
+	agentConn, _, _ := acpport.NewAgentSideConnection(agent, agentToClientW, clientToAgentR)
+	h.agentConn = agentConn
 	h.client = acp.NewClientSideConnection(h.rec, h.tee, h.tee)
 
 	return h

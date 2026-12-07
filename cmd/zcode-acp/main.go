@@ -98,10 +98,10 @@ const (
 	textAuthCodingPlanMode = "individual-coding-plan"
 
 	// accountProviderPrefix marks the level-strict account providers; an
-	// account text-task selection without a level gets the safe default
-	// (the backend refuses the omit-shape with "Reasoning level is required").
-	accountProviderPrefix        = "account:"
-	defaultAccountReasoningLevel = "low"
+	// account text-task selection without a level takes its model's own
+	// advertised level from the auth probe's catalog — never a fabricated
+	// guess (the backend refuses a level the model does not advertise).
+	accountProviderPrefix = "account:"
 )
 
 // Configuration and lifecycle sentinels — wrapped with the dynamic context
@@ -123,7 +123,8 @@ func main() {
 
 	showVersion := flag.Bool("version", false, "print version and exit")
 	appServerFlag := flag.String("app-server", "",
-		"path to a ZCode install root, app-server binary, or packed AppImage overriding discovery — also "+envAppServer)
+		"path to a ZCode install root, app-server binary, packed AppImage, macOS .app, its Contents "+
+			"directory, or its Contents/MacOS/<executable> overriding discovery — also "+envAppServer)
 	modelFlag := flag.String("model", "", "backend model selection as providerId/modelId — also "+envModel)
 	reasoningFlag := flag.String("reasoning-level", "", "reasoning level for --model — also "+envReasoningLevel)
 	apiKeyFlag := flag.String("api-key", "",
@@ -322,7 +323,8 @@ func ompFlagSet() (*flag.FlagSet, *ompFlagValues) {
 	return fs, &ompFlagValues{
 		version: fs.Bool("version", false, "print version and exit"),
 		appServer: fs.String("app-server", "",
-			"path to a ZCode install root, app-server binary, or packed AppImage overriding discovery"),
+			"path to a ZCode install root, app-server binary, packed AppImage, macOS .app, its "+
+				"Contents directory, or its Contents/MacOS/<executable> overriding discovery"),
 		model:          fs.String("model", "", "backend model selection as providerId/modelId"),
 		reasoningLevel: fs.String("reasoning-level", "", "reasoning level for --model"),
 		apiKey:         fs.String("api-key", "", "z.ai API key for authenticate{zai-api-key}"),
@@ -558,7 +560,7 @@ func runOmpText(opts ompOptions) int {
 	// Assembled AFTER authenticate: the recorded auth mode drives the
 	// coding-plan rebind, so the selection that authenticated is the
 	// selection the request carries.
-	code = finishText(ctx, b, textRequest(sel, b.front.AuthMode(), prompt, wsPath, wsKey), method)
+	code = finishText(ctx, b, textRequest(b.front, sel, b.front.AuthMode(), prompt, wsPath, wsKey), method)
 
 	// A mount teardown failure is a runtime failure on every arm (MNT-03):
 	// the text task must not exit 0 over a stale mount.
@@ -693,14 +695,18 @@ func generateText(
 // selection is rebound through the RECORDED auth mode here, so the selection
 // that authenticated is the selection that is sent (T-261124-06).
 func textRequest(
-	sel acpfront.ModelSelection, authMode, prompt, workspacePath, workspaceKey string,
+	front *acpfront.Front, sel acpfront.ModelSelection, authMode, prompt, workspacePath, workspaceKey string,
 ) texttask.Request {
 	selection := texttask.ApplyCodingPlanRebind(sel, authMode)
 	if selection.ReasoningLevel == "" && strings.HasPrefix(selection.ProviderID, accountProviderPrefix) {
-		// Account providers are level-strict; the desktop default selection
-		// may omit the level. A generated chat/branch name does not need a
-		// particular effort, so the lowest advertised level is the safe fill.
-		selection.ReasoningLevel = defaultAccountReasoningLevel
+		// Account providers are level-strict. The auth probe's create reply
+		// is the only catalog this zero-session arm sees: take the model's
+		// advertised default (else its first listed level) and omit the
+		// level when the model advertises none. Never fabricate one.
+		level, hasLevels, ok := front.AdvertisedReasoningLevel(selection.ProviderID, selection.ModelID)
+		if ok && hasLevels {
+			selection.ReasoningLevel = level
+		}
 	}
 
 	return texttask.Request{
@@ -1002,6 +1008,14 @@ func wireResponder(
 	responder := interact.NewResponder(
 		interact.WithPermissionForwarder(permission),
 		interact.WithUserInputAsker(userInputAsk),
+		// The human-wait observer (quick task 261128-sux): each primary
+		// requestUserInput dispatch reports its span on the session's turn
+		// machine, which holds the turn out of the no-progress watchdog and
+		// the quiet-window fallback while the person has not answered. The
+		// text-mode arm passes a nil asker and declines at once; the pair of
+		// observer calls it then produces spans that immediate decline,
+		// harmlessly.
+		interact.WithUserInputWaitObserver(front.NoteHumanWait),
 		interact.WithRuntimeHeadersKeySource(hostsvc.PatHeadersSource(hostsvc.PatHeadersSourceDeps{
 			Minter:         machinery.minter,
 			Mode:           front.AuthMode,
@@ -1357,11 +1371,13 @@ func stopMount(mount *supervisor.Mount) error {
 
 // discoverInstall resolves the app-server install: the --app-server override
 // (documented order step 1) when set, production discovery otherwise. The
-// override accepts an install root, an app-server binary, or a packed
-// .AppImage (D-04) — the mapping lives in supervisor.OverrideInstall so the
-// manual real tier shares one implementation. A discovery failure returns the
-// Phase-3 actionable diagnostics — one probe row per attempted probe, never a
-// guess (install-discovery.md :34).
+// override accepts an install root, an app-server binary, a packed .AppImage,
+// or a macOS .app/Contents/Contents/MacOS/<executable> (D-04) — the mapping
+// lives in supervisor.OverrideInstallContextReason so the manual real tier
+// shares one implementation and an invalid explicit override fails terminal
+// with its actionable reason. A discovery failure returns the Phase-3
+// actionable diagnostics — one probe row per attempted probe, never a guess
+// (install-discovery.md :34).
 func discoverInstall(ctx context.Context, appServer string) (supervisor.Install, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -1370,8 +1386,8 @@ func discoverInstall(ctx context.Context, appServer string) (supervisor.Install,
 
 	probers := supervisor.DefaultProbers(home, supervisor.DefaultOptDir())
 	if appServer != "" {
-		probers.Override = func() (supervisor.Install, bool) {
-			return supervisor.OverrideInstallContext(ctx, appServer)
+		probers.Override = func() (supervisor.Install, string, bool) {
+			return supervisor.OverrideInstallContextReason(ctx, appServer)
 		}
 	}
 

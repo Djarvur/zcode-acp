@@ -52,7 +52,7 @@ func windowsInstallStage(seams WindowsSeams, found bool) ([]Probe, Install, bool
 		return []Probe{{
 			Name:   rowWindowsInstall,
 			Query:  queryWindowsInstall,
-			Result: "not consulted; an earlier probe resolved the install",
+			Result: probeNotConsulted,
 		}}, Install{}, false
 	}
 

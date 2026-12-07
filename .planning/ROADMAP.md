@@ -135,7 +135,9 @@ Plans:
   3. `--app-server` accepts a `.app`, its `Contents` directory, its `Contents/MacOS/<executable>`, and the existing Linux layouts without changing Linux override behavior.
   4. A macOS `.app` selection never invokes AppImage mounting or requires FUSE.
 
-**Plans**: 1/1 plans complete (2026-11-26)
+**Plans**: 2/2 plans complete (2026-11-26)
+- [x] 12-01-PLAN.md
+- [x] 12-02-PLAN.md
 
 ### Phase 13: Desktop Launch & Runtime Environment
 
@@ -196,7 +198,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 11. Darwin Build, Test & Release Gates | 5/5 | Complete | 2026-11-25 |
-| 12. macOS Bundle Discovery & Overrides | 1/1 | Complete | 2026-11-26 |
+| 12. macOS Bundle Discovery & Overrides | 2/2 | Complete    | 2026-12-05 |
 | 13. Desktop Launch & Runtime Environment | 1/1 | Complete | 2026-11-26 |
 | 14. macOS Authentication | 1/1 | Complete | 2026-11-26 |
 | 15. Automated Orca Acceptance & Documentation | 1/1 | Complete | 2026-11-26 |

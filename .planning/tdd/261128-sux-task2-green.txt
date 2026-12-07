@@ -1,0 +1,4 @@
+ok  	github.com/Djarvur/zcode-acp/internal/turn	2.820s
+ok  	github.com/Djarvur/zcode-acp/internal/interact	1.016s
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	7.419s
+EXIT=0

@@ -93,6 +93,16 @@ type MethodPolicy struct {
 // forwarder answers a coded not-wired error.
 type PermissionForwarder func(ctx context.Context, req Request) (Answer, error)
 
+// UserInputWaitObserver is the human-wait observation seam (quick task
+// 261128-sux): the Responder calls it with the ask's session id and
+// requestId — waiting true just before a PRIMARY requestUserInput dispatch
+// hands the ask to its asker, waiting false when that dispatch returns,
+// answered, declined or failed. A joined re-announce never calls it. The
+// wire target is the session's turn machine (front.NoteHumanWait, the
+// observer wireResponder installs), whose hold keeps a turn blocked on a
+// person outside the no-progress watchdog and the quiet-window fallback.
+type UserInputWaitObserver func(sessionID string, requestID string, waiting bool)
+
 // RuntimeHeadersKeySource supplies the credential material for the
 // requestProviderRuntimeHeaders success arm (plan 05-06 injected the api-key
 // source; plan 06-07 widens the signature with accountScope so the
@@ -124,6 +134,14 @@ func WithMethodDeadline(method string, d time.Duration) Option {
 // honest decline stays (UIB-04).
 func WithUserInputAsker(ask acpport.UserInputAsker) Option {
 	return func(r *Responder) { r.userInputAsk = ask }
+}
+
+// WithUserInputWaitObserver wires the human-wait observation seam (quick
+// task 261128-sux): each PRIMARY requestUserInput dispatch reports its span
+// on the observer, so the session's turn machine can hold the turn while
+// the person has not answered. Unset — nothing reports the wait.
+func WithUserInputWaitObserver(obs UserInputWaitObserver) Option {
+	return func(r *Responder) { r.onUserInputWait = obs }
 }
 
 // WithPermissionForwarder wires the permission bridge seam (the TOOL-01
@@ -183,7 +201,13 @@ type Responder struct {
 	// nil — the legacy honest decline; wired — the ask renders on the
 	// client surface and the outcome maps into the answers merge content.
 	userInputAsk acpport.UserInputAsker
-	onEvent      func(zcode.RouterEvent)
+
+	// onUserInputWait is the human-wait observation seam (quick task
+	// 261128-sux): nil — nothing reports the wait; wired — Serve calls it
+	// around a PRIMARY requestUserInput dispatch (true before, false after)
+	// so the session's turn machine holds the turn for the person.
+	onUserInputWait UserInputWaitObserver
+	onEvent         func(zcode.RouterEvent)
 }
 
 // NewResponder builds a Responder with the default D-01 policy table and
@@ -273,6 +297,19 @@ func (r *Responder) Serve(ctx context.Context, env zcode.Envelope) (any, *zcode.
 		}
 
 		defer r.dedupe.release(req.Method, req.ReqID)
+	}
+
+	// The human-wait observation (quick task 261128-sux): a PRIMARY
+	// requestUserInput dispatch reports its span on the wired observer —
+	// waiting true before the asker runs, waiting false when the dispatch
+	// returns (answered, declined or failed) — so the session's turn
+	// machine holds the turn while the person has not answered. A joined
+	// re-announce returned inside the dedupe block above and never reaches
+	// this point; the defer lives in this primary-only branch for the same
+	// reason.
+	if req.Method == MethodRequestUserInput && r.onUserInputWait != nil {
+		r.onUserInputWait(req.SessionID, req.ReqID, true)
+		defer r.onUserInputWait(req.SessionID, req.ReqID, false)
 	}
 
 	result, werr := r.dispatch(ctx, pol, req)
@@ -541,10 +578,17 @@ func isLowerHex64(s string) bool {
 // policy table, byte-identical (the same map literal marshals to the same
 // wire bytes; the existing runtime-preferences corpus row re-pointed at
 // the responder stays green).
+//
+// The third member is the reason this plan exists: the backend gives an
+// ordinary question five minutes and then continues with an empty answer.
+// That window is on by default and this reply is where the host switches it
+// off; the client card has no countdown and no pause control, so through
+// the bridge the window can only discard an answer.
 func answerRuntimePreferences(_ context.Context, _ Request) (Answer, error) {
 	return Answer{Result: map[string]any{
-		"nativeSearchEnhancementsEnabled": false,
-		"memoryEnabled":                   false,
+		"askUserQuestionAutoResolutionEnabled": false,
+		"memoryEnabled":                        false,
+		"nativeSearchEnhancementsEnabled":      false,
 	}}, nil
 }
 

@@ -192,7 +192,7 @@ func (p Probers) probeAppImageStage(seeds []string, found bool) ([]Probe, Instal
 	row := Probe{Name: "appimage-rank", Query: "~/Applications/ZCode*.AppImage + ~/Applications/zcode-*/" +
 		unpackedDirName + " + the desktop entry target, version-ranked"}
 	if found {
-		row.Result = "not consulted; an earlier probe resolved the install"
+		row.Result = probeNotConsulted
 
 		return []Probe{row}, Install{}, false
 	}

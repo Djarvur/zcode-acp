@@ -271,7 +271,8 @@ func cpCycleCreateRule(t *testing.T) fake.RequestRule {
 						cpCycleSessionID)),
 					TimeoutMs: 15000,
 					ExpectAnswer: &fake.Reply{Result: json.RawMessage(
-						`{"nativeSearchEnhancementsEnabled":false,"memoryEnabled":false}`)},
+						`{"nativeSearchEnhancementsEnabled":false,"memoryEnabled":false,` +
+							`"askUserQuestionAutoResolutionEnabled":false}`)},
 				},
 			},
 			{

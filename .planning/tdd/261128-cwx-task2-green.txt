@@ -1,0 +1,34 @@
+# 261128-cwx Task 2 GREEN (recorded after the Task 2 edit, before its commit)
+# Each block gives the command, its exit code, and its unmodified console output (stdout and stderr).
+
+# [1] the target test alone, verbose: the GREEN for the Task 1 RED evidence
+# command: go test -race -count=1 -v -run '^TestSessionResumeEmitsCommandCatalog$' ./internal/acpfront
+# exit: 0
+=== RUN   TestSessionResumeEmitsCommandCatalog
+2026/11/28 15:43:55 INFO acpfront: session opened session=sess_fix1
+2026/11/28 15:43:55 INFO acpfront: session resumed session=sess_fix1
+2026/11/28 15:43:55 INFO acpfront: session resumed session=sess_fix1
+2026/11/28 15:43:55 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 15:43:55 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestSessionResumeEmitsCommandCatalog (0.02s)
+2026/11/28 15:43:55 INFO connection closed cause="io: read/write on closed pipe"
+PASS
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	1.034s
+
+# [2] the plan Task 2 verify: the focused catalog, resume and no-replay locks
+# command: go test -race -count=1 -run '^(TestSessionResumeEmitsCommandCatalog|TestSessionNewEmitsCommandCatalog|TestSessionNewEmitsCommandRoots|TestSessionNewCatalogNoRoots|TestResume|TestOrcaCapabilityGateUsesResume)$' ./internal/acpport ./internal/acpfront
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpport	1.013s [no tests to run]
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	1.446s
+
+# [3] the plan Task 2 verify: both affected package race suites
+# command: go test -race -count=1 ./internal/acpport ./internal/acpfront
+# exit: 0
+ok  	github.com/Djarvur/zcode-acp/internal/acpport	5.091s
+ok  	github.com/Djarvur/zcode-acp/internal/acpfront	125.017s
+
+# [4] the plan Task 2 verify: strict lint of the affected packages
+# command: golangci-lint run ./internal/acpport/... ./internal/acpfront/...
+# exit: 0
+level=warning msg="The linter 'exhaustruct' is deprecated (since v2.13.0) due to: new major version. Replaced by exhaustruct_v5."
+0 issues.

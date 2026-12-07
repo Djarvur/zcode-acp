@@ -83,7 +83,7 @@ func TestWindowsDiscoverNativeInstall(t *testing.T) {
 	builtin := writeWindowsBundledBuiltin(t, root)
 
 	probers := Probers{
-		Override: func() (Install, bool) { return Install{}, false },
+		Override: func() (Install, string, bool) { return Install{}, "", false },
 		Home:     t.TempDir(),
 		Windows: WindowsSeams{
 			Dirs:      []WindowsInstallDir{windowsUserDir(root)},
@@ -135,8 +135,12 @@ func TestWindowsDiscoverOverridePrecedence(t *testing.T) {
 	writeWindowsBundleTree(t, nativeRoot)
 
 	probers := Probers{
-		Override: func() (Install, bool) { return ExplicitRootInstall(overrideRoot) },
-		Home:     t.TempDir(),
+		Override: func() (Install, string, bool) {
+			inst, ok := ExplicitRootInstall(overrideRoot)
+
+			return inst, "", ok
+		},
+		Home: t.TempDir(),
 		Windows: WindowsSeams{
 			Dirs:      []WindowsInstallDir{windowsUserDir(nativeRoot)},
 			Uninstall: emptyWindowsUninstall,

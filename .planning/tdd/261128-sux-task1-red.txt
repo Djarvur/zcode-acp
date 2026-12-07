@@ -1,0 +1,48 @@
+=== RUN   TestRuntimePreferencesAnswerDisablesAskAutoContinue
+2026/11/28 22:43:17 INFO acpfront: session opened session=sess_ask1
+2026/11/28 22:43:17 INFO interact: requestUserInput answered method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-2
+2026/11/28 22:43:21 WARN acpfront: no-delta reconcile window closed without the stored text; replying empty session=sess_ask1
+2026/11/28 22:43:21 WARN zcode: read loop ended err="io: read/write on closed pipe"
+    lateanswer_test.go:434: the backend exchange is not clean: fake: reverse answer mismatch: want {"nativeSearchEnhancementsEnabled":false,"memoryEnabled":false,"askUserQuestionAutoResolutionEnabled":false}, got {"memoryEnabled":false,"nativeSearchEnhancementsEnabled":false}
+--- FAIL: TestRuntimePreferencesAnswerDisablesAskAutoContinue (4.07s)
+2026/11/28 22:43:21 INFO connection closed cause="io: read/write on closed pipe"
+=== RUN   TestLateAnswerToQuestionReachesBackend
+2026/11/28 22:43:21 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 22:43:21 INFO acpfront: session opened session=sess_ask1
+2026/11/28 22:43:21 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-3
+2026/11/28 22:43:21 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-4
+2026/11/28 22:43:21 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-5
+2026/11/28 22:43:22 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-6
+2026/11/28 22:43:22 WARN interact: re-announce joined a pending entry method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-7
+2026/11/28 22:43:22 INFO interact: requestUserInput answered method=interaction/requestUserInput requestId=perm-ask-1 id=s:fake-2
+2026/11/28 22:43:26 WARN acpfront: no-delta reconcile window closed without the stored text; replying empty session=sess_ask1
+2026/11/28 22:43:27 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-3
+2026/11/28 22:43:27 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-6
+2026/11/28 22:43:27 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-7
+2026/11/28 22:43:27 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-5
+2026/11/28 22:43:27 WARN zcode: reverse-request answer carried neither result nor error; dropped (structural silence) id=s:fake-4
+2026/11/28 22:43:27 WARN zcode: read loop ended err="io: read/write on closed pipe"
+    lateanswer_test.go:457: the backend auto-continued the question before the answer arrived: 1 note lines
+--- FAIL: TestLateAnswerToQuestionReachesBackend (5.29s)
+2026/11/28 22:43:27 INFO connection closed cause="io: read/write on closed pipe"
+2026/11/28 22:43:27 INFO connection closed cause="io: read/write on closed pipe"
+FAIL
+FAIL	github.com/Djarvur/zcode-acp/internal/acpfront	9.374s
+=== RUN   TestAskAutoContinueModelArmsWhenHostLeavesPreferenceUnset
+2026/11/28 22:43:18 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestAskAutoContinueModelArmsWhenHostLeavesPreferenceUnset (0.43s)
+=== RUN   TestAskAutoContinueModelStaysOffWhenHostDisablesIt
+2026/11/28 22:43:18 WARN zcode: read loop ended err="io: read/write on closed pipe"
+--- PASS: TestAskAutoContinueModelStaysOffWhenHostDisablesIt (0.60s)
+=== RUN   TestAskAutoResolutionMsValidation
+=== RUN   TestAskAutoResolutionMsValidation/wrong_method
+=== RUN   TestAskAutoResolutionMsValidation/non_positive
+=== RUN   TestAskAutoResolutionMsValidation/discriminated_ask
+--- PASS: TestAskAutoResolutionMsValidation (0.01s)
+    --- PASS: TestAskAutoResolutionMsValidation/wrong_method (0.00s)
+    --- PASS: TestAskAutoResolutionMsValidation/non_positive (0.00s)
+    --- PASS: TestAskAutoResolutionMsValidation/discriminated_ask (0.00s)
+PASS
+ok  	github.com/Djarvur/zcode-acp/internal/zcode/fake	2.060s
+FAIL
+EXIT=1

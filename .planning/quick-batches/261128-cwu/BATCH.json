@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "batch_id": "261128-cwu",
+  "created_at": "2026-11-28T06:17:48.352Z",
+  "options": {},
+  "base_revision": "07d11528a8d351ac7d3a68ace68f64161038c070",
+  "items": [
+    {
+      "quick_id": "261128-cwv",
+      "client_id": null,
+      "description": "Verify with evidence whether Orca's ask-user form (the form-elicitation that zcode-acp builds for an AskUserQuestion) now shows the automatic Other option for a free-text answer after all the recent elicitation fixes (261127-v5d plan-approval option carry, 261124-tj2 re-announce dedupe, 261125-0vv reasoning aliases); if the Other option is still missing from what zcode-acp emits for an ordinary AskUserQuestion, add it so Orca renders it, with regression tests. Deliver a written evidence-backed answer (present or missing, and why).",
+      "status": "pending",
+      "depends_on": [],
+      "planned_files": [
+        "internal/acpport/userinput.go",
+        "internal/acpport/userinput_internal_test.go",
+        "README.md"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 0,
+      "commit": null,
+      "failure_reason": null
+    },
+    {
+      "quick_id": "261128-cww",
+      "client_id": null,
+      "description": "Fix the model list so the Start plan models (the models of the z.ai Start subscription plan, as the user calls them) are shown in the ACP model catalog, i.e. the /model selector and the Orca model picker; they are currently not listed. Context to verify, not to trust: the catalog is built in internal/acpfront (configoptions.go buildModelOption, catalog.go, catalogrefresh.go live refresh from 261124-wlg) and read back from the ZCode model registry (internal/hostsvc/readback.go registryModels); hidden-visibility filtering was added in 261123-v3u. Identify from the live ZCode model registry which models the Start plan includes and why the bridge drops or hides them, then fix it with regression tests.",
+      "status": "pending",
+      "depends_on": [],
+      "planned_files": [
+        "internal/interact/familysel.go",
+        "internal/interact/familysel_test.go",
+        "internal/hostsvc/snapshot.go",
+        "internal/acpfront/auth.go",
+        "internal/acpfront/codingplan_probe_test.go",
+        "internal/acpfront/startplan_catalog_test.go",
+        "internal/acpfront/wantmodels_internal_test.go",
+        "internal/hostsvc/snapshot_account_test.go",
+        "README.md"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 1,
+      "commit": null,
+      "failure_reason": null
+    },
+    {
+      "quick_id": "261128-cwx",
+      "client_id": null,
+      "description": "Regression fix: Orca no longer shows the list of slash commands (the command and skills catalog) in its composer, although a command typed with its full name still runs. This was seen and fixed before (v0.21.0: the catalog is sent once per session/new as ONE available_commands_update because the Orca composer discovery scan waits at most 9 s). Find out why the list is no longer shown and fix it with a regression test. Candidates to verify, not to assume: whether the catalog is emitted on the session/resume path Orca now uses since 261125-n0j advertised sessionCapabilities.resume, and whether the emission still lands inside the client discovery window after the announce timing changes of 261125-r6o and 261125-s7k. Code to start from: internal/acpport/agent.go (emitCommandCatalog), internal/acpport/sink.go, internal/acpfront/front.go (CommandCatalog), internal/acpfront/catalog.go.",
+      "status": "pending",
+      "depends_on": [],
+      "planned_files": [
+        "internal/acpfront/catalog_resume_test.go",
+        "internal/acpport/agent.go",
+        "internal/acpport/types.go",
+        "docs/protocol/acp-client-dialect.md",
+        "README.md"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 2,
+      "commit": null,
+      "failure_reason": null
+    },
+    {
+      "quick_id": "261128-cwy",
+      "client_id": null,
+      "description": "Fix: after Orca is restarted (the session is restored through session/resume) or after the current prompt is cancelled (session/cancel), the agent cannot continue its work: a follow-up prompt does not run or stalls. Reproduce on the fake wire, find the root cause in the resume and cancel paths, fix it, and add regression tests. Code to verify: internal/acpport/agent.go (ResumeSession, Cancel, prompt dispatch), internal/turn/machine.go (cancel grace, stall recovery), and the earlier fixes 261125-s7k (steer after cancel), 261125-r6o (turn stall recovery), 261125-n0j (resume capability).",
+      "status": "pending",
+      "depends_on": [],
+      "planned_files": [
+        "internal/acpfront/resumeauth_test.go",
+        "internal/acpfront/lifecycle.go",
+        "internal/acpfront/auth.go",
+        "internal/acpfront/authbudget_unix.go",
+        "internal/acpfront/authbudget_windows.go",
+        "docs/protocol/acp-client-dialect.md",
+        "README.md"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 3,
+      "commit": null,
+      "failure_reason": null
+    }
+  ]
+}

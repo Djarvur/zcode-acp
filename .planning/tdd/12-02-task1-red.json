@@ -1,0 +1,10 @@
+{
+  "command": "go test -race -count=1 -v ./internal/supervisor -run 'TestRejectedMacOverrideIsTerminal'",
+  "exitCode": 1,
+  "output": "=== RUN   TestRejectedMacOverrideIsTerminal\n    discover_test.go:1496: discover with a rejected override err = <nil>, want ErrNoInstall\n--- FAIL: TestRejectedMacOverrideIsTerminal (0.00s)\nFAIL\nFAIL\tgithub.com/Djarvur/zcode-acp/internal/supervisor\t0.009s\nFAIL\n",
+  "targetTest": "TestRejectedMacOverrideIsTerminal",
+  "targetFile": "internal/supervisor/discover_test.go",
+  "expected": "Discover returns ErrNoInstall with a rejected override row naming Info.plist; the valid unpacked tree is not selected.",
+  "actual": "Discover returned nil error (the valid tree won) and the override row read 'no override configured'.",
+  "semanticAssessment": "Target test executed and failed on its planned assertion: Discover returned nil because the old two-value override seam discarded the macAppInstall reason. No other failure mode."
+}

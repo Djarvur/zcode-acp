@@ -244,10 +244,15 @@ func (a *agentAdapter) NewSession(ctx context.Context, params acp.NewSessionRequ
 
 // CatalogProvider is the Handlers-side opt-in for the slash-command
 // catalog (v0.21.0, CAT-01): the adapter asks for the session's items
-// after session/new and emits ONE available_commands_update through the
-// connection-bound sink. Optional — Handlers impls without it simply
-// never emit a catalog (the client's composer stays empty, the session
-// unaffected).
+// after each successful session/new and each successful session/resume and
+// emits ONE available_commands_update through the connection-bound sink per
+// open (261128-cwx). As read in the client's source, the composer of a
+// running chat reads its commands from that chat's own session and adopts
+// the frame by session id; the client's disposable discovery scan, bounded
+// at 9 s, is the fallback for a chat that has no live list — which is why a
+// resumed chat needs the frame on the resume path too. Optional — Handlers
+// impls without it simply never emit a catalog (the client's composer stays
+// empty, the session unaffected).
 type CatalogProvider interface {
 	CommandCatalog(ctx context.Context, sessionID string) []CommandItem
 }
@@ -501,24 +506,33 @@ func (a *agentAdapter) ListSessions(
 	return acp.ListSessionsResponse{}, unadvertised(acp.AgentMethodSessionList)
 }
 
-// ResumeSession delegates the reattach to Handlers (SESS-01, plan 05-05).
-// The SDK's resume response carries no session id — the reattached id IS
-// the request's own — so the adapter delegates and discards the
-// Handlers-returned id (D-08 IN-02: no non-empty check happens here; the
-// front owns the validation — the sessionId must not be empty, the cwd must
-// be absolute, and the reattached id derives from the reply via the front's
-// createSessionID — with every refusal coded via wireError) and the
-// response stays the SDK zero value. The request's Cwd rides through
-// verbatim (plan 05-10 WR-02 — the SDK contract makes it MUST-be-absolute;
-// the front validates and records it). Front errors are coded via
-// wireError, never passed raw.
+// ResumeSession delegates the reattach to Handlers (SESS-01, plan 05-05)
+// and, once it succeeds, emits the command catalog for the reattached id —
+// the same emission session/new makes (261128-cwx): a client that restores a
+// chat through session/resume reads that chat's commands from the frames
+// addressed to the resumed id, so a resume without the frame arrives with no
+// list of its own. The SDK's resume response carries no session id — the
+// reattached id IS the request's own — so the response stays the SDK zero
+// value and the Handlers-returned id feeds the emission alone: it is the id
+// every other frame of the session carries, and the client matches the
+// frame by it. D-08 IN-02: no non-empty check happens here; the front owns
+// the validation — the sessionId must not be empty, the cwd must be
+// absolute, and the reattached id derives from the reply via the front's
+// createSessionID — with every refusal coded via wireError, and a refused
+// resume emits nothing. The request's Cwd rides through verbatim (plan
+// 05-10 WR-02 — the SDK contract makes it MUST-be-absolute; the front
+// validates and records it). Front errors are coded via wireError, never
+// passed raw.
 func (a *agentAdapter) ResumeSession(
 	ctx context.Context,
 	params acp.ResumeSessionRequest,
 ) (acp.ResumeSessionResponse, error) {
-	if _, err := a.h.ResumeSession(ctx, string(params.SessionId), params.Cwd); err != nil {
+	sessionID, err := a.h.ResumeSession(ctx, string(params.SessionId), params.Cwd)
+	if err != nil {
 		return acp.ResumeSessionResponse{}, wireError(err)
 	}
+
+	a.emitCommandCatalog(ctx, sessionID)
 
 	return acp.ResumeSessionResponse{}, nil
 }
@@ -578,9 +592,14 @@ func (a *agentAdapter) SetSessionMode(
 }
 
 // emitCommandCatalog publishes the session's command catalog as ONE
-// available_commands_update (the Orca composer's discovery scan waits ≤9 s
-// from connect). The catalog is a nicety — an emission failure (or a
-// missing binding) logs structurally and NEVER fails session/new.
+// available_commands_update, called once after each successful session/new
+// and once after each successful session/resume (261128-cwx). As read in
+// the client's source, the composer of a running chat reads its commands
+// from that chat's own session and adopts the frame by session id; the
+// client's disposable discovery scan, which waits at most 9 s for the frame
+// on a session of its own, is the fallback for a chat without a live list.
+// The catalog is a nicety — an emission failure (or a missing binding) logs
+// structurally and NEVER fails the session open.
 func (a *agentAdapter) emitCommandCatalog(ctx context.Context, sessionID string) {
 	provider, ok := a.h.(CatalogProvider)
 	if !ok {

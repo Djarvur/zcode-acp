@@ -41,7 +41,7 @@
             "method": "session/requestRuntimePreferences",
             "params": {"sessionId": "sess_cp1", "scope": "runtime-materialization"},
             "timeout_ms": 15000,
-            "expect_answer": {"result": {"nativeSearchEnhancementsEnabled": false, "memoryEnabled": false}}
+            "expect_answer": {"result": {"nativeSearchEnhancementsEnabled": false, "memoryEnabled": false, "askUserQuestionAutoResolutionEnabled": false}}
           }
         },
         {

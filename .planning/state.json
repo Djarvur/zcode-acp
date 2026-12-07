@@ -1,7 +1,7 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v0.24.0 — macOS Support (Planned)",
+  "milestone": "v0.24.0 — macOS Support (In Progress)",
   "phases": [
     {
       "number": "11",
@@ -11,22 +11,22 @@
     {
       "number": "12",
       "name": "macOS Bundle Discovery & Overrides",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "13",
       "name": "Desktop Launch & Runtime Environment",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "14",
       "name": "macOS Authentication",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "15",
       "name": "Automated Orca Acceptance & Documentation",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "16",
@@ -35,9 +35,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step (plan phase 12)",
-    "reason": "Phase 2 of 6 — needs a plan"
+    "command": "/gsd-verify-work",
+    "label": "Re-verify work",
+    "reason": "Recent verification failed — re-verify or debug"
   },
-  "updated_at": "2026-11-25T19:17:43.165Z"
+  "updated_at": "2026-12-07T10:44:43.110Z"
 }
