@@ -219,7 +219,7 @@ func TestMacAppOverrideProbeRow(t *testing.T) {
 // stage row, then the two builtin rows. mac-app-candidate rows are variable and
 // live between mac-app and builtin-runtime.
 func macDocumentedProbeNames() []string {
-	return []string{"override", "mac-app", "builtin-runtime", "builtin-bundled"}
+	return []string{"override", fixtureMacAppLayout, "builtin-runtime", "builtin-bundled"}
 }
 
 // TestMacProbeOrder asserts the Darwin fixed-row order and the candidate-row
@@ -245,7 +245,7 @@ func TestMacProbeOrder(t *testing.T) {
 
 		fixed = append(fixed, row.Name)
 		switch row.Name {
-		case "mac-app":
+		case fixtureMacAppLayout:
 			macIdx = i
 		case "builtin-runtime":
 			builtinIdx = i
