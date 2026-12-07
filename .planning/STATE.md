@@ -6,10 +6,10 @@ current_phase: 16
 current_phase_name: Live Orca Acceptance
 status: planning
 stopped_at: Phase 12 complete, ready to plan Phase 16
-last_updated: "2026-12-05T08:21:31.773Z"
+last_updated: "2026-12-07T10:44:43.090Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 12 complete, transitioned to Phase 16
-state_head: 2d3248280d9813964be750f37f39f68695ac32ef
+state_head: 11f0554172d8e256ce896f341fd413a35556d179
 progress:
   total_phases: 6
   completed_phases: 5
@@ -35,17 +35,17 @@ progress:[████████░░] 83%
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-25)
+See: .planning/PROJECT.md (updated 2026-12-07)
 
 **Core value:** An ACP client can run the existing full turn end-to-end with ZCode on macOS — from `initialize` to streamed reply with tool-calls and permission requests — on a real z.ai account, without adding new ACP capabilities.
-**Current focus:** Phase 12 — macOS Bundle Discovery & Overrides
+**Current focus:** Phase 16 — Live Orca Acceptance
 
 ## Current Position
 
 Phase: 16 — Live Orca Acceptance
 Plan: Not started
-Status: Phase complete — ready for verification
-Last activity: 2026-12-05 — Phase 12 complete, transitioned to Phase 16
+Status: Ready to discuss
+Last activity: 2026-12-07 — Phase 14 complete and verified (5/5)
 
 ## Performance Metrics
 
@@ -158,7 +158,9 @@ Recent decisions affecting current work:
 - Phase 11 retires the Darwin `Statfs_t.Type` compile mismatch and the macOS `setsid` test dependency before runtime work begins.
 - macOS discovery/launch is a platform port: preserve Orca's existing `omp` parsing/stdout contract and add no ACP functionality.
 - Linux AppImage/FUSE behavior remains intact and regression-tested; macOS `.app` bypasses mounting.
-- Phases 11-15 are automated and zero-spend, with no real desktop, credentials, or Keychain access in CI; Phase 16 is the sole human-gated live acceptance phase.
+- Phases 11-15 are automated and zero-spend; Phase 14's real-Keychain test uses an isolated temp keychain (never the login keychain); Phase 16 is the sole human-gated live acceptance phase.
+- Phase 14: the locked stderr markers live in one shared list, and a real-`/usr/bin/security` test in macOS CI locks the missing-item and locked arms; a locked lookup that raises a prompt is bounded at 5 s and reported with the unlock hint (WR-04 closed).
+- Verification refresh policy held: editing a covered file invalidates VERIFICATION.md, so Phase 14 was re-verified after the probe change and closed at 5/5.
 - Roadmap v0.23.0: exactly ONE phase (Phase 10) — mount lifecycle, supervisor integration, the `--app-server` AppImage override, discovery version ranking/iteration, docs, and tests are one coherent deliverable, not splittable
 - Roadmap: 7-phase spine — research first, goswitch scaffold second (strict gates before any code), back leg (codec/fake/supervisor) before ACP front, OAuth last among feature phases, done-v1 gate lands in Phase 7
 - Model picker (MODEL-01/02) placed in Phase 6 with the auth/registry work (configOptions read the live registry that phase builds)
@@ -328,11 +330,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- ⚠️ [Phase 11 P0] `internal/supervisor/mount.go` `defaultStatfs` returns Darwin `syscall.Statfs_t.Type` (uint32) as int64; both Darwin cross-builds must pass before runtime work.
-- ⚠️ [Phase 11 P0] macOS has no `setsid`; the full default suite must pass through a Go re-exec process helper.
-- ⚠️ [Phase 13 P0] `.app` discovery/spawn mapping, macOS provider-cache selection, and GUI login-shell PATH union are all required for a real backend launch.
-- ⚠️ [Phase 14 P0] OAuth currently uses `secret-tool`; macOS must use the existing identity through bounded `/usr/bin/security` Keychain access.
-- ⚠️ [Phase 16] Live Orca acceptance is blocked: the intended z.ai coding-plan quota is exhausted (`[1310]`, reset 2026-11-27 18:05:02). The custom DeepSeek text result is partial diagnostic evidence only and does not prove tool-calls or permission requests. A human must run the current Mac Orca card against the intended z.ai account after quota resets and record scrubbed initialize → session/new → tool-call → permission-decision → streamed-final-reply evidence.
+- ⚠️ [Phase 16] Live Orca acceptance needs a human run on the current Mac against the intended z.ai account (the 2026-11-27 quota reset has passed). Record scrubbed initialize → session/new → tool-call → permission-decision → streamed-final-reply evidence; MORCA-02 stays unchecked until it passes.
 - ~~Phase 1 wire-truth items~~ RESOLVED in Phase 1 (all DISC-01..05 delivered; subscribe verdict V-EXP; workspaceKey source+experiment; discovery matrix; reference comparison)
 - ⚠️ [Phase 2] Chat launch carries NO `--session-dir` — it belongs to the client's disposable discovery/listing card processes; the wrapper must accept-and-ignore it and tolerate a second card process (source-verified correction, EXP-ORCASRC-01). `--version` must answer at root AND under any subcommand (probe shape under prefixed overrides source-verified, live half Phase 7)
 - ⚠️ [Phase 2] CI must never call api.z.ai or spawn the real desktop (quota burn / PAT minting creates API keys) — three test tiers only; `experiments/scan-secrets.sh` is the seed for the CI secret-scan (align its credential regex with the scrubber first — REVIEW WR-01/IN-03)
@@ -369,10 +367,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-04T21:47:00.263Z
-Stopped at: Phase 12 complete, ready to plan Phase 16
+Last session: 2026-12-07T10:45:55Z
+Stopped at: Phase 14 complete, ready to discuss Phase 16
 Resume file: None
 
 ## Operator Next Steps
 
-- After the z.ai quota resets, have a human run the Phase 16 UAT against the intended account and record scrubbed tool-call/permission evidence; keep MORCA-02 unchecked until that passes.
+- Phase 16: run the UAT against the intended account now that the quota reset has passed, and record scrubbed tool-call/permission evidence; keep MORCA-02 unchecked until that passes.

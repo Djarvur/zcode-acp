@@ -179,7 +179,10 @@ On macOS the Keychain arms are:
 missing)`, `keychain probe: no ZCode desktop credential found in the macOS
 Keychain (log in to the ZCode desktop and retry)`, `keychain probe: the macOS
 Keychain is locked or cannot prompt (unlock the login keychain and retry)`, and
-`keychain probe: keychain lookup did not answer within its bound`. The first
+`keychain probe: keychain lookup did not answer within its bound (the Keychain
+may be locked or waiting for an unlock prompt; unlock the login keychain and
+retry)`. A locked Keychain that raises an unlock prompt is therefore bounded at
+5 seconds and reported with the same unlock hint, never a hang. The first
 successful read may require a one-time macOS "allow access" dialog; approve it
 while the login Keychain is unlocked.
 

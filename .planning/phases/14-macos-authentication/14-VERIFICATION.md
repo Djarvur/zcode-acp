@@ -1,11 +1,13 @@
 ---
 phase: 14-macos-authentication
-verified: 2026-12-05T08:13:06Z
-status: human_needed
-score: 4/5 must-haves verified
+verified: 2026-12-07T10:41:05Z
+status: passed
+score: 5/5 must-haves verified
 covered_files:
   - .planning/phases/14-macos-authentication/14-01-PLAN.md
   - .planning/phases/14-macos-authentication/14-01-SUMMARY.md
+  - .planning/phases/14-macos-authentication/14-REVIEW-DISPOSITION.md
+  - .planning/phases/14-macos-authentication/14-UAT.md
   - cmd/zcode-acp/main.go
   - cmd/zcode-acp/text_test.go
   - internal/acpfront/auth.go
@@ -20,12 +22,13 @@ covered_files:
   - internal/interact/keyringprobe.go
   - internal/interact/keyringprobe_classify_internal_test.go
   - internal/interact/keyringprobe_darwin.go
+  - internal/interact/keyringprobe_real_internal_test.go
   - internal/interact/keyringprobe_test.go
   - internal/interact/loader_errors.go
   - internal/interact/security.go
   - internal/interact/security_test.go
-covered_digest: "v4:sha256:eb8c9b15864ced35b34ddf1752fa970eaad96bfeea20cd2f94d918fc8eb2ea38"
-behavior_unverified: 1
+covered_digest: "v4:sha256:287fd53d376b835b682af1ddf54d439819276838da95fb355a19a0ec2e5fddf5"
+behavior_unverified: 0
 overrides_applied: 0
 re_verification:
   previous_status: human_needed
@@ -33,30 +36,14 @@ re_verification:
   gaps_closed: []
   gaps_remaining: []
   regressions: []
-behavior_unverified_items:
-  - truth: "enc:v2:os credentials decrypt through the macOS login Keychain with the existing service/account identity."
-    test: "On a Mac with the ZCode desktop logged in, run coding-plan authentication so the bridge reads the Keychain item and decrypts an enc:v2:os credential."
-    expected: "The lookup under service 'ZCode Credential Encryption' and account sha256(realpath(credentials.json)) succeeds, the credential decrypts, and authentication records a read-back-proven success with no key/plaintext in logs."
-    why_human: "No automated test invokes a real Keychain: CI is zero-spend and injects the exec seam, and Linux cannot run the Darwin path. The SUMMARY's manual-run claim is not an artifact the verifier can reproduce."
-coincidental_reliance_items:
-  - truth: "Missing and locked Keychain items produce distinct actionable coded errors."
-    reason: fixture-only
-    harden: "On a real Mac, confirm a locked login Keychain makes /usr/bin/security emit one of the configured locked markers; otherwise a real locked item falls through to the generic no-entry arm."
-human_verification:
-  - test: "On the current Mac with ZCode Desktop logged in to the intended coding-plan account, run `zcode-acp omp --print --mode text <file>` (or an Orca card) so `authenticate zai-individual-coding-plan` runs end to end while capturing scrubbed bridge logs."
-    expected: "The Keychain item is found under service 'ZCode Credential Encryption' / account sha256(realpath(~/.zcode/v2/credentials.json)), the enc:v2:os credential decrypts, authenticate records success (read-back proven), and bridge logs/stdout contain no key material or plaintext."
-    why_human: "Real Keychain access is excluded from CI (zero-spend) and cannot run on Linux; automation uses an injected exec seam. This is the central external-service behavior of MAUTH-02."
-  - test: "On the same Mac, retry coding-plan authentication with (a) the login Keychain locked or unpromptable, and (b) the Keychain item missing."
-    expected: "(a) an actionable locked error ('unlock the login keychain and retry'); (b) an actionable missing error ('log in to the ZCode desktop and retry'); neither echoes raw `security` stderr or key material."
-    why_human: "The unit tests classify synthetic stderr markers on macOS CI; the real `security` tool's locked-item stderr text is external-service behavior not exercised automatically."
 ---
 
 # Phase 14: macOS Authentication Verification Report
 
 **Phase Goal:** Users can authenticate through either existing path on macOS, with OAuth secrets handled by Keychain and failures kept actionable and private.
-**Verified:** 2026-12-05T08:13:06Z (HEAD `83022f1`)
-**Status:** human_needed
-**Re-verification:** Yes — after commit `2e5ad62` changed covered `cmd/zcode-acp/main.go` and `internal/acpfront` (advertised reasoning-level fallback)
+**Verified:** 2026-12-07T10:41:05Z (HEAD `11f0554`; implementation files byte-identical to CI-verified `ec70e97`)
+**Status:** passed
+**Re-verification:** Yes — after commits `6931120` and `ec70e97` changed covered `internal/interact/keyringprobe_darwin.go` and added the real-Keychain test; `14-UAT.md` completed 2/2.
 
 ## Goal Achievement
 
@@ -64,26 +51,26 @@ human_verification:
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | The api-key authentication path still completes without touching Keychain. | ✓ VERIFIED | `internal/acpfront/auth.go:415-468` (`authenticateAPIKey`) reads only `auth.Keys`, the snapshot builder, push/refresh and the read-back watcher; it never reads `AuthConfig.Probe`, `Creds`, or a `KeyLoader`. The coding-plan probe is reached only from `authenticateCodingPlan` (`auth.go:316`), dispatched by method at `auth.go:192-197`. The `2e5ad62` change is confined to the post-auth text-task request assembly (`cmd/zcode-acp/main.go:558-563`, `main.go:698-718`) and `front.go`'s new catalog snapshot; it adds no seam or read to `authenticateAPIKey`. `TestAuthenticate` and the `TestCodingPlanAuth/api-key_arm_stays_green_with_the_coding-plan_seams_present` regression arm pass on the current tree (see Behavioral Spot-Checks). |
-| 2 | enc:v2:os credentials decrypt through the macOS login Keychain with the existing service/account identity. | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | The command identity and decode path are present and wired: `security find-generic-password -s "ZCode Credential Encryption" -a <sha256(realpath(credentials.json))> -w` (`internal/interact/security.go:79-100`), base64url-to-32-byte decode (`security.go:103-115`, `cipherdecrypt.go:344-357`), Darwin factory (`internal/interact/keyring_darwin.go:9-11`), and production wiring at `cmd/zcode-acp/main.go:940-941` (CredentialStore v2 loader) and `main.go:1024-1025` (CredentialDecrypt/cipher responder). `git diff a2194f3..HEAD -- internal/interact/` is empty, so the later fix did not touch the Keychain path. Darwin tests compile and the unchanged phase files passed macOS CI at `6259266` (run `45797463917`, both macOS jobs success); current HEAD has no hosted macOS run, but `GOOS=darwin` build, vet and test compile pass locally. No automated test reads a real Keychain — see Human Verification 1. |
-| 3 | Keychain lookup uses a bounded /usr/bin/security invocation. | ✓ VERIFIED | `DefaultSecurityBin = "/usr/bin/security"` (`security.go:27`) and `SecurityLookupTimeout = 15s` (`security.go:35`); `defaultSecurityExec` applies `context.WithTimeout` plus `exec.CommandContext` (`security.go:118-132`). The Darwin probe bounds its lookup context (`keyringprobe_darwin.go:150-151`) and the `argv and bounded context` subtest asserts the deadline (`security_test.go:197-228`); the probe timeout arm proves a hung lookup returns the coded timeout (`security_test.go:250-264`). All phase files on this path are byte-identical to the CI-verified commit. |
-| 4 | Missing and locked Keychain items produce distinct actionable coded errors. | ✓ VERIFIED (coincidental-reliance) | Distinct sentinels `ErrKeychainBinaryMissing`, `ErrKeychainNoEntry`, `ErrKeychainLocked`, `ErrKeychainLookupTimeout` (`internal/interact/keyringprobe_darwin.go:21-32`); classifier maps missing binary, missing item, locked/ACL markers, timeout and cancellation (`keyringprobe_darwin.go:135-167`), classifying stderr by coarse markers and never echoing it (`keyringprobe_darwin.go:155-179`). Subtests for success, missing binary, missing item, locked, argv+bounded context, unresolvable path and timeout (`security_test.go:122-265`) compile and passed macOS CI. Reliance caveat: the locked marker text is fixture-supplied — see `coincidental_reliance_items` and Human Verification 2. |
-| 5 | No key material or decrypted plaintext reaches logs or stdout. | ✓ VERIFIED | Decrypt logs carry only request ids, lengths and codes (`cipherdecrypt.go:149-196`); loader failures carry only the binary path/exit status and never the captured stdout (`security.go:117-132`); the probe logs only class and latency (`keyringprobe_darwin.go:122-132`). The new `2e5ad62` code stores only `ModelEntry` metadata (`Ref`, `Label`, `Description`, `ReasoningLevels`, `DefaultLevel` — `configoptions.go:47-53`) and logs nothing (`front.go:1656-1668`, `auth.go:624-630`), so it adds no secret to logs or stdout. `TestCredentialDecryptLogHygiene` (`cipherdecrypt_test.go:414-449`) drives a full decrypt and asserts the key (base64url/base64/hex) and plaintext never appear in logs; it passes on the current tree. |
+| 1 | The api-key authentication path still completes without touching Keychain. | ✓ VERIFIED | `internal/acpfront/auth.go:415-468` (`authenticateAPIKey`) reads only `auth.Keys`, the snapshot builder, push/refresh and the read-back watcher; it never reads `auth.Probe`, `Creds`, or a `KeyLoader`. Dispatch at `auth.go:192-197` sends only `zai-individual-coding-plan` to `authenticateCodingPlan`; every other method (including `zai-api-key`) goes to `authenticateAPIKey`. `TestAuthenticate` (6/6 subtests) and `TestCodingPlanAuth/api-key_arm_stays_green_with_the_coding-plan_seams_present` pass on the current tree. `internal/acpfront` is unchanged since the prior pass (`git diff --name-status 83022f1..HEAD` lists no acpfront file). |
+| 2 | enc:v2:os credentials decrypt through the macOS login Keychain with the existing service/account identity. | ✓ VERIFIED | Identity/command/decode are present and wired: `security find-generic-password -s "ZCode Credential Encryption" -a <hex(sha256(resolveRealPath(credentialsPath)))> -w` (`internal/interact/security.go:79-100`; service constant `cipherdecrypt.go:80`), base64url-to-32-byte decode (`cipherdecrypt.go:346-357`, `security.go:103-115`), Darwin factory (`keyring_darwin.go:9-11`), production wiring at `cmd/zcode-acp/main.go:941` (CredentialStore v2 loader), `main.go:945` (proactive prober) and `main.go:1025` (CredentialDecrypt/cipher responder). The live behavior is now recorded: `14-UAT.md` test 1 (human, macOS, real desktop login) `result: pass`, and macOS CI run `47799939996` at the implemented SHA is green on both macOS jobs. Automated real-`/usr/bin/security` coverage now exists for the probe path (`keyringprobe_real_internal_test.go`), while the desktop-item decrypt itself remains the UAT-1 human evidence. |
+| 3 | Keychain lookup uses a bounded /usr/bin/security invocation. | ✓ VERIFIED | `DefaultSecurityBin = "/usr/bin/security"` (`security.go:27`), `SecurityLookupTimeout = 15s` (`security.go:35`), `defaultSecurityExec` applies `context.WithTimeout` + `exec.CommandContext` (`security.go:118-132`). The Darwin probe applies its own 5 s bound (`keyringprobe_darwin.go:37,156-157`). `security_test.go:197-228` asserts the deadline and exact argv; `security_test.go:250-264` proves a hung lookup returns the coded timeout; the new real-Keychain locked arm asserts the lookup returns within `KeyringProbeTimeout+10s` (`keyringprobe_real_internal_test.go:197-216`). |
+| 4 | Missing and locked Keychain items produce distinct actionable coded errors. | ✓ VERIFIED | Distinct sentinels `ErrKeychainBinaryMissing`, `ErrKeychainNoEntry`, `ErrKeychainLocked`, `ErrKeychainLookupTimeout` (`keyringprobe_darwin.go:21-34`); the timeout sentinel now carries the unlock hint (`keyringprobe_darwin.go:30-33`, commit `ec70e97`); classifier maps missing binary, missing item, locked/ACL markers, timeout and cancellation (`keyringprobe_darwin.go:144-178`) and never echoes stderr (logs carry only class and latency, `keyringprobe_darwin.go:136-141`). `TestKeychainProbeRealMissingItem` drives the production classifier over real `/usr/bin/security` stderr and asserts `ErrKeychainNoEntry` with no raw stderr echo; `TestKeychainProbeRealLocked` asserts a real locked keychain yields exactly `ErrKeychainLocked` or the bounded, actionable `ErrKeychainLookupTimeout`, with the unlock hint and no raw stderr echo. Both passed macOS arm64/amd64 CI (run `47799939996`; `internal/interact` 8.393 s arm64, 9.957 s amd64 — consistent with the 5 s bound executing rather than skipping). The previous fixture-only reliance is closed: the markers are shared via `keychainLockedMarkers()` (commit `6931120`) and the timeout arm is a production-valid actionable outcome. |
+| 5 | No key material or decrypted plaintext reaches logs or stdout. | ✓ VERIFIED | Decrypt logs carry only request ids, lengths and codes (`cipherdecrypt.go:149-196`); loader failures wrap the exec error without captured stdout (`security.go:103-132`); the probe logs only class and latency (`keyringprobe_darwin.go:136-141`); the new real-Keychain tests assert probe errors never echo raw `security` stderr (`keyringprobe_real_internal_test.go:159-161,222-224`). `TestCredentialDecryptLogHygiene` passes on the current tree and asserts the key (base64url/base64/hex) and plaintext never appear in logs. |
 
-**Score:** 4/5 truths verified (1 present, behavior-unverified)
+**Score:** 5/5 truths verified (0 present, behavior-unverified)
 
 ### Re-Verification Scope
 
-The previous pass (`2026-12-04T22:13:07Z`, HEAD `a2194f3`) was `human_needed` with no gaps. Since then the only commits are `2e5ad62` (advertised reasoning-level fallback) and `83022f1` (planning docs). Diff of covered implementation files since the prior pass:
+The previous pass (`2026-12-05T08:13:06Z`, HEAD `83022f1`) was `human_needed` with 4/5 and no gaps; its single behavior-unverified truth was the live macOS Keychain decrypt, and its second human item was the real locked/missing error distinction.
 
-- `cmd/zcode-acp/main.go` — removes the fabricated `defaultAccountReasoningLevel` and passes `*acpfront.Front` into `textRequest`; the Keychain loader/prober call sites are untouched.
-- `internal/acpfront/auth.go` — adds 8 lines to `probeCreateSetModelReadback` that record the probe reply's `settings.model.available` catalog after `watcher.OfferCreateReply`; authenticate control flow, verdict, and errors are unchanged.
-- `internal/acpfront/front.go` — new mutex-guarded `advertisedModels` snapshot and `AdvertisedReasoningLevel`/`recordAdvertisedModels` methods (no logging, no credential fields).
-- `internal/acpfront/probe_catalog_internal_test.go` — new unit test for the catalog resolution.
-- `cmd/zcode-acp/text_test.go` — updated selection-rebind test plus a new level-fallback test.
-- `internal/interact/**` — unchanged (`git diff a2194f3..HEAD -- internal/interact/` empty).
+Since then, the only implementation changes are:
 
-No regression to the phase truths was found: all previously passed truths still hold, and the one behavior-unverified truth remains exactly that.
+- `internal/interact/keyringprobe_darwin.go` — extracts the locked stderr markers into `keychainLockedMarkers()` (`6931120`) and adds the unlock hint to `ErrKeychainLookupTimeout` (`ec70e97`).
+- `internal/interact/keyringprobe_real_internal_test.go` (new, darwin-only) — real-`/usr/bin/security` tests over an isolated throwaway keychain: real missing-item stderr classification, and real locked-keychain behavior accepting the locked marker or the bounded timeout, both asserted actionable and private.
+- `internal/supervisor/*_test.go` — unrelated layout-fixture change (`bb43968`), not on the phase path.
+- Planning artifacts — `14-UAT.md` completed 2/2 (`11f0554`), `COVERAGE.md` added. `11f0554` changes only `14-UAT.md`; implementation files at HEAD are byte-identical to CI-verified `ec70e97`.
+
+`internal/interact/security.go`, `internal/acpfront/**`, `cmd/zcode-acp/main.go`, `go.mod` and `go.sum` are unchanged since the prior pass. No regression to any previously passed truth was found.
 
 ### Plan-Path Deviations (intent verified, literal paths stale)
 
@@ -93,15 +80,15 @@ The PLAN frontmatter names `internal/interact/desktop.go` and the factory patter
 - `internal/interact/keyring_linux.go:14-22` — same factory over `secret-tool`
 - `internal/interact/keyring_windows.go:80-93` — same factory over Credential Manager
 
-This is a later-phase refactor, not an execution failure: the intent ("Platform key loader/prober factory", "platform factory used by coding-plan machinery and cipher responder") is present and wired. The raw `verify.artifacts` query reports 2/3 (`desktop.go` "File not found") and `verify.key-links` reports 0/1 (`Pattern "NewDesktopKeyLoader" not found`); that result is recorded here rather than suppressed, and the equivalent-path verification below is the adjudication. Phase-review finding IN-02 tracks the stale plan artifact names.
+This is a later-phase refactor, not an execution failure: the intent ("Platform key loader/prober factory", "platform factory used by coding-plan machinery and cipher responder") is present and wired. The raw `verify.artifacts` query reports 2/3 (`desktop.go` "File not found", exit 1) and `verify.key-links` reports 0/1 (`Pattern "NewDesktopKeyLoader" not found`, exit 1); those raw results are recorded rather than suppressed, and the equivalent-path verification below is the adjudication. Phase-review finding IN-02 tracks the stale plan artifact names.
 
 ### Required Artifacts
 
 | Artifact | Expected | Status | Details |
 |----------|----------|--------|---------|
-| `internal/interact/security.go` | macOS Keychain KeyLoader and bounded security invocation | ✓ VERIFIED | 133 substantive lines; implements `KeyLoader`, builds the exact argv identity, 15 s bound, base64url 32-byte decode; wired through `keyring_darwin.go:9-11` and `NewKeychainProber`. Unchanged since the prior pass. |
-| `internal/interact/keyringprobe.go` | Keychain-aware probe classification with locked/missing arms | ✓ VERIFIED | 25-line shared seam (`ErrKeyringNoEntry`, `KeyringProber`, probe codes). The planned Darwin classification arms were added in the same phase lineage at `internal/interact/keyringprobe_darwin.go` (180 lines: four sentinels, marker classifier, bounded exec). Unchanged since the prior pass. |
-| `internal/interact/desktop.go` | Platform key loader/prober factory | ✓ VERIFIED (equivalent) | Planned path absent from current tree (superseded by the platform split); equivalent factory present and wired in `keyring_darwin.go`, `keyring_linux.go`, `keyring_windows.go`. See Plan-Path Deviations. |
+| `internal/interact/security.go` | macOS Keychain KeyLoader and bounded security invocation | ✓ VERIFIED | 132 substantive lines; implements `KeyLoader`, builds the exact argv identity, 15 s bound, base64url 32-byte decode; wired through `keyring_darwin.go:9-11` and `NewKeychainProber`. `verify.artifacts` passes. Unchanged since the prior pass. |
+| `internal/interact/keyringprobe.go` | Keychain-aware probe classification with locked/missing arms | ✓ VERIFIED | 25-line shared seam (`ErrKeyringNoEntry`, `KeyringProber`, probe codes). The Darwin classification arms are in `keyringprobe_darwin.go` (189 lines: four sentinels, shared marker list, bounded exec/classifier). `verify.artifacts` passes. |
+| `internal/interact/desktop.go` | Platform key loader/prober factory | ✓ VERIFIED (equivalent) | Planned path absent from the current tree (superseded by the platform split; raw `verify.artifacts` reports "File not found"); equivalent factory present and wired in `keyring_darwin.go`, `keyring_linux.go`, `keyring_windows.go`. See Plan-Path Deviations. |
 
 **Artifacts:** 3/3 verified (one via equivalent current path)
 
@@ -109,7 +96,7 @@ This is a later-phase refactor, not an execution failure: the intent ("Platform 
 
 | From | To | Via | Status | Details |
 |------|----|----|--------|---------|
-| `cmd/zcode-acp/main.go` | platform factory (`keyring_{darwin,linux,windows}.go`) | coding-plan machinery and cipher responder use the platform factory | ✓ WIRED (renamed) | `NewPlatformKeyLoader` at `main.go:940-941` (CredentialStore v2 loader) and `main.go:1024-1025` (CredentialDecrypt/cipher responder); `NewPlatformKeyringProber` at `main.go:945` (proactive prober fed to `acpfront.WithAuth`). No direct `SecretToolKeyLoader`/`NewKeyringProber`/`SecurityKeyLoader` construction remains in `cmd/`. The `2e5ad62` diff does not touch these call sites. |
+| `cmd/zcode-acp/main.go` | platform factory (`keyring_{darwin,linux,windows}.go`) | coding-plan machinery and cipher responder use the platform factory | ✓ WIRED (renamed) | `NewPlatformKeyLoader` at `main.go:941` (CredentialStore v2 loader) and `main.go:1025` (CredentialDecrypt/cipher responder); `NewPlatformKeyringProber` at `main.go:945` (proactive prober fed to `acpfront.WithAuth`). No direct `SecretToolKeyLoader`/`NewKeyringProber`/`SecurityKeyLoader` construction remains in `cmd/` (the only direct constructors are inside the platform factory files). Raw `verify.key-links` reports 0/1 for the stale `NewDesktopKeyLoader` pattern; adjudicated as the same connection under the renamed factory. |
 
 **Wiring:** 1/1 connections verified
 
@@ -117,26 +104,26 @@ This is a later-phase refactor, not an execution failure: the intent ("Platform 
 
 | Artifact | Data Variable | Source | Produces Real Data | Status |
 |----------|--------------|--------|--------------------|--------|
-| `SecurityKeyLoader.LoadKey` | 32-byte key | `/usr/bin/security find-generic-password … -w` stdout (production); injected exec in tests | Yes on production path; synthetic in tests | ✓ FLOWING (production wiring); real Keychain source is the human-verification boundary |
-| `CredentialDecrypt.Handle` | `enc:v2:os` plaintext | Key from `KeyLoader` → `kid` check → AES-256-GCM open | Yes — exercised end to end by `TestCredentialDecryptDecrypt` (`cipherdecrypt_test.go`), passing on the current tree | ✓ FLOWING |
-| `NewKeychainProber` | probe verdict | `security` stdout/stderr classified into coded arms | Yes — exercised by `TestKeychainProber` (Darwin) with synthetic stderr | ✓ FLOWING (classification); real stderr markers are the fixture caveat |
-| `Front.AdvertisedReasoningLevel` (new in `2e5ad62`) | advertised level | Auth probe's `session/create` reply `settings.model.available` captured at `auth.go:624-630`, read by the post-auth text arm at `main.go:709-713` | Yes — exercised by `TestAdvertisedReasoningLevel` and `TestOmpTextAccountLevelFallback`; carries model metadata only, no credentials | ✓ FLOWING (not an auth truth; no effect on authenticate/Keychain) |
+| `SecurityKeyLoader.LoadKey` | 32-byte key | `/usr/bin/security find-generic-password … -w` stdout (production); injected exec in unit tests | Yes on production path; the real binary is now exercised by the real-Keychain probe tests, and the live desktop-item decrypt is recorded in UAT test 1 | ✓ FLOWING |
+| `CredentialDecrypt.Handle` | `enc:v2:os` plaintext | Key from `KeyLoader` → `kid` check → AES-256-GCM open | Yes — exercised end to end by `TestCredentialDecryptDecrypt` and `TestCredentialDecryptLogHygiene`, passing on the current tree | ✓ FLOWING |
+| `NewKeychainProber` | probe verdict | real `security` stdout/stderr classified into coded arms | Yes — exercised by `TestKeychainProbeRealMissingItem` and `TestKeychainProbeRealLocked` against real `/usr/bin/security`; both green in macOS CI | ✓ FLOWING |
+| Platform factory | `KeyLoader` / `KeyringProber` | build-tagged per-OS constructors selected at compile time | Yes — Darwin build/vet and both macOS CI jobs pass; Linux/Windows files unchanged | ✓ FLOWING |
 
 ### Behavioral Spot-Checks
 
 | Behavior | Command | Result | Status |
 |----------|---------|--------|--------|
-| Interact + cmd packages (race) | `go test -race -count=1 ./internal/interact ./cmd/zcode-acp` | `ok internal/interact 2.560s`, `ok cmd/zcode-acp 70.101s` | ✓ PASS |
-| Authenticate + coding-plan + new catalog tier | `go test -count=1 ./internal/acpfront -run 'TestAuthenticate|TestCodingPlanAuth|TestAdvertisedReasoningLevel' -v` | `ok internal/acpfront 2.178s`; all subtests PASS including `api-key_arm_stays_green…` and `TestAdvertisedReasoningLevel` | ✓ PASS |
-| Full acpfront package | `go test -count=1 ./internal/acpfront` | `ok internal/acpfront 148.174s` | ✓ PASS |
-| Linux keyring probe + decrypt/log hygiene | `go test -count=1 ./internal/interact -run 'TestKeyringProbe|TestCredentialDecrypt' -v` | all `TestKeyringProbe` arms and `TestCredentialDecryptLogHygiene` PASS | ✓ PASS |
+| Interact package (race) | `go test -race -count=1 ./internal/interact` | `ok internal/interact 2.406s` | ✓ PASS |
+| Authenticate + coding-plan arms | `go test -count=1 ./internal/acpfront -run 'TestAuthenticate|TestCodingPlanAuth' -v` | `ok internal/acpfront 2.143s`; all subtests PASS including `api-key_arm_stays_green…` | ✓ PASS |
+| Linux keyring probe + decrypt/log hygiene | `go test -count=1 ./internal/interact -run 'TestKeyringProbe|TestCredentialDecrypt' -v` | all `TestKeyringProbe` arms and `TestCredentialDecryptLogHygiene` PASS; `ok 0.248s` | ✓ PASS |
 | Darwin arm64 build | `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./...` | exit 0 | ✓ PASS |
 | Darwin amd64 build | `CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...` | exit 0 | ✓ PASS |
 | Darwin test type-check (all packages) | `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./...` | exit 0 | ✓ PASS |
-| Darwin arm64 test compilation (`internal/interact`) | `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go test -c ./internal/interact -o /tmp/interact-darwin-arm64.test` | exit 0, binary produced | ✓ PASS (compile only on Linux) |
-| Darwin arm64 test compilation (`internal/acpfront`) | `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go test -c ./internal/acpfront -o /tmp/acpfront-darwin-arm64.test` | exit 0, binary produced | ✓ PASS (compile only on Linux) |
+| Darwin arm64 test compilation (`internal/interact`, includes the new real-Keychain test) | `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go test -c ./internal/interact -o /tmp/interact-darwin-arm64.test` | exit 0, binary produced (compile only on Linux) | ✓ PASS |
+| Darwin arm64 test compilation (`internal/acpfront`) | `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go test -c ./internal/acpfront -o /tmp/acpfront-darwin-arm64.test` | exit 0, binary produced | ✓ PASS |
+| macOS CI run on the implemented SHA (external) | GitHub PR #21, run `47799939996` (`ec70e97`) | 7/7 checks success, including `build / vet / lint / test / tidy (macOS arm64)` and `(macOS amd64)`; `internal/interact` 8.393 s arm64, 9.957 s amd64 | ✓ PASS |
 
-**CI scope note:** Phase files are byte-identical between CI-verified commit `6259266` and the prior pass for everything except `cmd/zcode-acp/main.go`; `internal/interact/**` is additionally unchanged since the prior pass. The current HEAD has no hosted run for `2e5ad62`/`83022f1`, so the local Darwin build/vet/compile results above carry the Darwin type coverage for the new `front.go` code. Darwin-tagged tests use an injected exec seam, never a real Keychain.
+**CI scope note:** The working tree's implementation files (`internal/`, `cmd/`, `go.mod`, `go.sum`) are byte-identical to CI-verified `ec70e97` (`git diff --stat ec70e97..HEAD -- internal/ cmd/ go.mod go.sum` empty); `11f0554` changes only `14-UAT.md`. GitHub Actions sets `CI=true`, so the environment-gated locked-keychain arm executes on the macOS runners; the recorded package durations are consistent with the 5 s probe bound firing.
 
 ### Probe Execution
 
@@ -147,24 +134,25 @@ N/A — no phase-declared probes and no `scripts/*/tests/probe-*.sh` exist. This
 | Test File | Linked Req | Active | Skipped | Circular | Assertion Level | Verdict |
 |-----------|-----------|--------|---------|----------|-----------------|---------|
 | `internal/interact/security_test.go` (darwin) | MAUTH-02, MAUTH-03 | 3 top-level tests + 10 subtests | 0 | No | Value (exact argv, exact decoded key, `errors.Is` sentinels, deadline presence) | PASS |
+| `internal/interact/keyringprobe_real_internal_test.go` (darwin, new) | MAUTH-02, MAUTH-03 | 2 tests; missing arm always, locked arm on CI or `ZCODE_ACP_REAL_KEYCHAIN=1` (ran in macOS CI) | 0 in CI (environment gate only) | No — expected values come from real `/usr/bin/security`, not the system under test | Behavioral (real external process; asserts real stderr wording, coded arm, bounded elapsed time, actionable hint, no stderr echo) | PASS |
 | `internal/interact/keyringprobe_test.go` (linux) | MAUTH-03, Linux regression | 6 subtests | 0 | No | Value/behavioral | PASS |
 | `internal/interact/keyringprobe_classify_internal_test.go` | MAUTH-03, Linux regression | 3 tests + 3 subtests | 0 | No | Value/behavioral | PASS |
 | `internal/interact/cipherdecrypt_test.go` | MAUTH-03 | Decrypt engine + log-hygiene tests | 0 | No | Value (exact plaintext) + absence assertions on logs | PASS |
 | `internal/acpfront/auth_test.go` | MAUTH-01 | `TestAuthenticate` + `TestCodingPlanAuth` incl. api-key regression | 0 | No | Value (mode recorded, PAT count 0) | PASS |
-| `internal/acpfront/probe_catalog_internal_test.go` (new) | non-phase evidence | 5 subtests | 0 | No | Value (`AdvertisedReasoningLevel` level/hasLevels/ok tuples) | PASS |
-| `cmd/zcode-acp/text_test.go` (new arm) | non-phase evidence | `TestOmpTextSelectionRebind` + `TestOmpTextAccountLevelFallback` | 0 | No | Value (exact provider/level, no fabricated level) | PASS |
+| `internal/acpfront/probe_catalog_internal_test.go` | non-phase evidence | 5 subtests | 0 | No | Value | PASS |
+| `cmd/zcode-acp/text_test.go` | non-phase evidence | `TestOmpTextSelectionRebind` + `TestOmpTextAccountLevelFallback` | 0 | No | Value (exact provider/level) | PASS |
 
-**Disabled tests on requirements:** 0. **Circular patterns:** 0 (the two `os.WriteFile` fixture writes create a placeholder `credentials.json` for path-identity tests, not expected values). **Insufficient assertions:** 0. Review warning WR-03 notes the production `defaultSecurityExec` (15 s bound) has no direct unit test; the probe's bounded-context and hung-lookup arms cover the same pattern and the Darwin suite compiled and passed in macOS CI. This is recorded as a non-blocking warning, not a test-quality blocker.
+**Disabled tests on requirements:** 0 (the locked real-Keychain arm is environment-gated, not disabled; it ran in the macOS CI jobs recorded above). **Circular patterns:** 0 (fixture writes create placeholder `credentials.json` / throwaway temp keychains, not expected values generated by the system under test). **Insufficient assertions:** 0. Review warning WR-03 notes the production `defaultSecurityExec` (15 s bound) has no direct unit test; the probe's bounded-context and hung-lookup arms cover the same pattern and the Darwin suite passed macOS CI. This is recorded as a non-blocking warning, not a test-quality blocker.
 
 ### Requirements Coverage
 
 | Requirement | Source Plan | Description | Status | Evidence |
 |-------------|------------|-------------|--------|----------|
-| MAUTH-01 | 14-01 | The existing api-key authentication path completes on macOS without requiring Keychain. | ✓ SATISFIED | `authenticateAPIKey` never touches Keychain seams (`auth.go:415-468`); the coding-plan probe is not consulted on that arm; `TestAuthenticate` and the api-key regression arm pass on the current tree. The `2e5ad62` text-arm change is post-auth and leaves this path untouched. |
-| MAUTH-02 | 14-01 | OAuth coding-plan authentication decrypts `enc:v2:os` credentials through macOS Keychain using the existing service/account identity and bounded `/usr/bin/security` invocation. | ? NEEDS HUMAN | Identity formula, argv, 15 s bound and decode path verified (`security.go`; Darwin tests compile, phase files macOS-CI green). The live Keychain decrypt is not programmatically verified — Human Verification 1. |
-| MAUTH-03 | 14-01 | Missing or locked Keychain items produce actionable coded errors, and key material is never written to logs or stdout. | ✓ SATISFIED | Distinct sentinels/classifier + Darwin tests (`keyringprobe_darwin.go`, `security_test.go`); log-hygiene test passes (`cipherdecrypt_test.go:414-449`); phase files macOS-CI green; the new catalog snapshot carries no credential fields and logs nothing. |
+| MAUTH-01 | 14-01 | The existing api-key authentication path completes on macOS without requiring Keychain. | ✓ SATISFIED | `authenticateAPIKey` never touches Keychain seams (`auth.go:415-468`); the coding-plan probe is not consulted on that arm; `TestAuthenticate` and the api-key regression arm pass on the current tree. Platform-independent code; macOS CI green. |
+| MAUTH-02 | 14-01 | OAuth coding-plan authentication decrypts `enc:v2:os` credentials through macOS Keychain using the existing service/account identity and bounded `/usr/bin/security` invocation. | ✓ SATISFIED | Identity formula, argv, 15 s bound and decode path verified (`security.go`, `cipherdecrypt.go`); Darwin factory wired from `main.go:941,945,1025`; human UAT test 1 pass on macOS; real-`security` probe tests green in both macOS CI jobs at the implemented SHA. The prior `? NEEDS HUMAN` is resolved by the completed UAT plus automated real-Keychain coverage. |
+| MAUTH-03 | 14-01 | Missing or locked Keychain items produce actionable coded errors, and key material is never written to logs or stdout. | ✓ SATISFIED | Distinct sentinels/classifier (`keyringprobe_darwin.go`); real missing-item stderr and real locked-keychain behavior asserted by `keyringprobe_real_internal_test.go`; unlock hint on both locked and timeout sentinels; log-hygiene test passes; macOS CI green. |
 
-**Coverage:** 2/3 satisfied, 1 needs human (live Keychain). No orphaned requirements: `REQUIREMENTS.md` maps exactly MAUTH-01..03 to Phase 14, and all three appear in the plan's `requirements` field.
+**Coverage:** 3/3 satisfied. No orphaned requirements: `REQUIREMENTS.md` maps exactly MAUTH-01..03 to Phase 14, and all three appear in the plan's `requirements` field.
 
 ### Decision Coverage
 
@@ -172,54 +160,40 @@ Skipped — no `CONTEXT.md` exists for Phase 14, so there are no recorded decisi
 
 ### Advisory (New Scope, Unevidenced)
 
-None. No Step 7 blocker was found, so no new-scope finding needed downgrading to advisory. The open code-review warnings below are recorded separately; they are not Step 7 findings.
+None. No Step 7 blocker was found, so no new-scope finding needed downgrading to advisory.
 
-### Open Review Warnings (non-blocking)
+### Anti-Patterns Found
 
-`14-REVIEW-DISPOSITION.md` records seven open findings. None is backed by a failing test or a reproducible defect command, and the live Keychain boundary remains human:
+| File | Line | Pattern | Severity | Impact |
+|------|------|---------|----------|--------|
+| `README.md` | 168, 181-182 | macOS arms table still lists the old timeout text (`keychain probe: keychain lookup did not answer within its bound`) without the new unlock/unpromptable hint | ℹ️ Info (docs-only drift) | The live sentinel is actionable (`keyringprobe_darwin.go:30-33`); users reading the README table see the pre-`ec70e97` wording. Not a truth or requirement failure. |
+| `14-REVIEW-DISPOSITION.md` | 18-21 | WR-04 still recorded `open` after `6931120`/`ec70e97` resolved it in code and tests | ℹ️ Info (planning-doc drift) | Review bookkeeping only; does not affect the phase goal. |
 
-| Finding | Severity | Note |
-|---------|----------|------|
-| WR-01 — account derivation uses `EvalSymlinks` while the source-confirmed desktop formula is `path.resolve` | warning | Docs conflict: `REFERENCE-ADAPTERS.md:24` says `resolve`, `ARCHITECTURE.md:525` says `realpath`. Normal `~/.zcode/v2/credentials.json` paths are unaffected; symlinked homes could mismatch. Human Verification 1 is the real-keychain adjudication. |
-| WR-02 — Darwin prober duplicates the Linux prober instead of a shared generalization | warning | Architectural; both implementations are tested and behave as specified. |
-| WR-03 — production Keychain exec seam (15 s bound) is never directly unit-tested; plan verify command is vacuous off Darwin | warning | Probe bound and hung-lookup arms cover the same pattern; Darwin tests compile and passed macOS CI. |
-| WR-04 — 5 s probe bound may race the one-time macOS Keychain approval/unlock prompt | warning | Intentional never-hang bound; Human Verification 2 covers the real locked/unpromptable behavior. |
-| IN-01 — `DefaultSecretToolBin` is dead; empty binary path reports "credentials path is empty" | info | No functional impact on the Darwin path. |
-| IN-02 — phase artifacts name files never created/changed (`desktop.go`) | info | Recorded as the Plan-Path Deviations section. |
-| IN-03 — probe treats any non-empty Keychain answer as usable, so a malformed key surfaces as "no desktop login" | info | The cipher path still declines the malformed key; UX wording only. |
-
-**Anti-patterns:** 0 found (0 blockers, 0 warnings). No `TBD`/`FIXME`/`XXX`/`TODO`/`HACK`/`PLACEHOLDER` markers in the phase files or the newly changed `main.go`/`auth.go`/`front.go`; no placeholder returns, empty handlers, or console-log implementations. `keyringprobe.go` is a deliberate shared seam, not a stub.
+**Anti-patterns:** 0 blockers, 0 warnings, 2 info. No `TBD`/`FIXME`/`XXX`/`TODO`/`HACK`/`PLACEHOLDER` markers in `security.go`, `keyringprobe.go`, `keyringprobe_darwin.go`, `keyringprobe_real_internal_test.go`, `keyring_darwin.go`, or `cmd/zcode-acp/main.go`; no placeholder returns, empty handlers, or console-log implementations. The `return []string{…}` matches are literal marker/argv lists, not stubs.
 
 ### Prohibitions
 
 | Prohibition | Status | Evidence |
 |-------------|--------|----------|
-| No plaintext or unofficial credential fallback | ✓ NOT VIOLATED | Keychain/loader failure answers coded declines; no plaintext or alternate-store fallback was added. The legacy `enc:v1` loader (`cipherdecrypt.go:359-476`) is the pre-existing official scheme, not a new plaintext/unofficial path. |
-| No key material in logs, stdout, argv, or errors | ✓ NOT VIOLATED | Argv carries only the service plus a path hash; the key stays in memory; logs carry lengths/codes; loader errors exclude captured stdout; `TestCredentialDecryptLogHygiene` passes. The new catalog snapshot stores provider/model metadata only and logs nothing. |
-| No Linux Secret Service behavior changes | ✓ NOT VIOLATED | `git diff a2194f3..HEAD -- internal/interact/` is empty; the Linux prober/loader are unchanged and their tests pass on the current tree. |
-| No new dependencies | ✓ NOT VIOLATED | `git diff a2194f3..HEAD -- go.mod go.sum` is empty; the later fix added no dependency. |
+| No plaintext or unofficial credential fallback | ✓ NOT VIOLATED | Keychain/loader failure answers coded declines; no plaintext or alternate-store fallback was added. The legacy `enc:v1` loader is the pre-existing official scheme, not a new plaintext/unofficial path. |
+| No key material in logs, stdout, argv, or errors | ✓ NOT VIOLATED | Argv carries only the service plus a path hash; the key stays in memory; logs carry lengths/codes; loader errors exclude captured stdout; real-Keychain tests assert no raw stderr echo; `TestCredentialDecryptLogHygiene` passes. |
+| No Linux Secret Service behavior changes | ✓ NOT VIOLATED | `git diff 83022f1..HEAD` shows no Linux keyring/loader change; the Linux prober/loader tests pass on the current tree. |
+| No new dependencies | ✓ NOT VIOLATED | `git diff 83022f1..HEAD -- go.mod go.sum` is empty; the later fix added no dependency. |
 
 ### Human Verification Required
 
-#### 1. Live macOS Keychain coding-plan authentication
+None pending. `14-UAT.md` records 2/2 passes:
 
-**Test:** On the current Mac with ZCode Desktop logged in to the intended coding-plan account (quota available), run `zcode-acp omp --print --mode text <file>` or an Orca card so `authenticate zai-individual-coding-plan` runs end to end. Capture scrubbed bridge logs.
-**Expected:** The Keychain item is found under service `ZCode Credential Encryption` / account `sha256(realpath(~/.zcode/v2/credentials.json))`; the `enc:v2:os` credential decrypts; authenticate reports read-back-proven success; bridge logs/stdout contain no key material or plaintext.
-**Why human:** Real Keychain access is excluded from CI (zero-spend) and cannot run on Linux; current automation injects the exec seam. The SUMMARY's manual-run claim is not reproducible evidence for the verifier. This is the same pending item recorded in `14-UAT.md` test 1.
+1. **Live macOS Keychain coding-plan authentication** — human-run on the current Mac; `result: pass` (Keychain item found under the desktop service/account identity, `enc:v2:os` decrypted, authenticate recorded read-back-proven success, logs clean).
+2. **Real locked/missing Keychain errors** — `source: automated`; now covered by `TestKeychainProbeRealMissingItem` + `TestKeychainProbeRealLocked` against real `/usr/bin/security` on an isolated temp keychain; CI run `47799939996` green on macOS arm64 and amd64.
 
-#### 2. Real locked/missing Keychain failure distinction
-
-**Test:** On the same Mac, retry coding-plan authentication with (a) the login Keychain locked or otherwise unpromptable, and (b) the Keychain item missing.
-**Expected:** (a) an actionable locked error (`unlock the login keychain and retry`); (b) an actionable missing error (`log in to the ZCode desktop and retry`); neither echoes raw `security` stderr or key material.
-**Why human:** Unit tests classify synthetic stderr markers on macOS CI; the real `security` tool's locked-item stderr text is external-service behavior not exercised automatically. This is the same pending item recorded in `14-UAT.md` test 2.
-
-`14-UAT.md` already carries these two items with status `pending`; it was not modified by this re-verification.
+The previous `human_needed` items are therefore resolved rather than carried forward.
 
 ### Gaps Summary
 
-**No gaps found.** All observable truths are present and wired; four pass with code/test/CI evidence and one (real Keychain decrypt) is present, wired and command-contract-tested but not exercised against a real Keychain. The later commit `2e5ad62` changed only the post-auth text-task reasoning-level selection and the probe-reply catalog snapshot: `internal/interact/**` is byte-identical, `authenticateAPIKey`/`authenticateCodingPlan` control flow and coded errors are untouched, the new snapshot holds no credential fields and logs nothing, and the full `internal/interact`, `internal/acpfront`, and `cmd/zcode-acp` suites pass. The planned `desktop.go` path and `NewDesktopKeyLoader` pattern remain stale after the later platform split; the equivalent factory exists and is wired. Phase goal is achieved in code; two live-Keychain checks remain for a human on macOS.
+**No gaps found.** All five observable truths are verified in code, tests and CI. The delta since the prior pass is narrow and exactly on the previously weak point: the locked/missing classifier is now exercised against real `/usr/bin/security` output (commit `6931120`), and the timeout arm — the real-world outcome when a GUI unlock prompt blocks the lookup — now carries the same actionable unlock hint as the locked arm (commit `ec70e97`), with the bounded outcome asserted by the test. The live macOS decrypt is recorded as a human UAT pass. The planned `desktop.go` path and `NewDesktopKeyLoader` pattern remain stale after the later platform split; the equivalent factory exists and is wired, recorded as IN-02. Phase goal is achieved.
 
 ---
 
-_Verified: 2026-12-05T08:13:06Z_
+_Verified: 2026-12-07T10:41:05Z_
 _Verifier: Claude (gsd-verifier)_
